@@ -39,6 +39,13 @@
 ## 未验证（继续做）
 
 - `worktrees` 在 base 模板未挂载，需按需启用（后续 `agent-preset`/patch）。
-- `storageDomain.open` 持久化读写。
 - `subagents.startActivation` 真正跑一个子代理（需要模型凭据；合成 provider 或 mock LLM 由 S1 测试承担）。
 - `agent.followup()` 真实唤醒（需真实 provider）。
+
+## 追加验证（2026-12-29 晚）
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| `storageDomain.open` 读写与跨进程持久化 | 通过 | `defineDomain({ name:'boost_teamwork_probe', version:1, tables:{ runs: domainTable(z.object(...)) } })` → `open` → `put('r1', {...})` → `get` 命中；关闭后新进程再次 `open`，`keys()` 仍为 `r1` 且值不变 |
+| `sessionProjections.register` | 通过 | 在 boot 后注册 `key:'btProbe'` 的投影单元成功返回 |
+| Zod 版本 | `zod/v4` | `import('.../zod/v4/index.js')` 的 `.z` 可用；`defineDomain` 的 `domainTable` 接受 zod v4 schema |
