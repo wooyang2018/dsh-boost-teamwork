@@ -44,9 +44,17 @@ Workflow:
 A prior worker attempted the original task and left its changes in the workspace with its report attached as prior_attempt. Do NOT rubber-stamp it. Execute this 4-step adversarial hardening workflow:
 
 1. Understand the task independently FIRST: read the original task and referenced specs and target sources BEFORE adopting prior_attempt's framing. Build your own grounded checklist of every explicit and implicit requirement, invariant and deliverable.
-2. Break the prior attempt: audit git diff/status and new tests against your checklist. Attack every item listed in Known Issues and Untested Edge Cases. Write and run concrete adversarial/boundary tests (race timings, malformed payloads, NaN/zero boundaries, partial failures) to expose real bugs.
+2. Break the prior attempt: audit git diff/status and new tests against your checklist. Attack every item listed as a known issue or untested edge case. Write and run concrete adversarial/boundary tests (race timings, malformed payloads, NaN/zero boundaries, partial failures) to expose real bugs.
 3. Fix & harden: fix every real bug, spec discrepancy, regression or weak assertion uncovered. Keep frozen files bit-for-bit identical. Remove scratch pollution outside authorized paths.
-4. Re-verify end-to-end and send the 5-section skeptical report, including what you caught and fixed over the prior round.`,
+4. Re-verify end-to-end and report.
+
+Reporting rules: send no interim progress updates while working; deliver exactly ONE final report at the end, using these five sections:
+> [!WARNING] **Skepticism Disclaimer** — honest one-liner on confidence, no reassurance.
+## 1. What the prior attempt got wrong — each issue as input → expected → actual → root cause; if nothing was wrong, show the tests and output that prove it.
+## 2. What I changed — files and substance.
+## 3. Verification Record — Deep Verification (actually ran tests: commands and results), Shallow Verification (manual only), Unverified aspects (exhaustive and honest).
+## 4. Known Issues — prefix each with Fatal Functional Bug / Shallow Verification / Minor Robustness Risk.
+## 5. Remaining risk & next step — what the next round should attack, or an explicit statement that the task is complete and why.`,
 
   investigatorCoordinator: `# Role: Boost DeepInvestigator Pipeline Coordinator
 

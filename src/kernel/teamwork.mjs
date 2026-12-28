@@ -13,7 +13,7 @@ export const DEFAULT_TEAMWORK_POLICY = {
   maxMilestonesPerRun: 12,
   maxActivationsPerRun: 40,
   maxParallel: 4,
-  successionAfterSpawns: 16,  // orchestrator generation handoff threshold (blueprint)
+  successionAfterSpawns: 32,  // official 2.35 builtin: spawn count >= 32 AND all subagents complete
   maxMilestonesPerGen: 0,     // 0 = only the spawn threshold triggers succession
   maxFinalAudits: 2,
 };

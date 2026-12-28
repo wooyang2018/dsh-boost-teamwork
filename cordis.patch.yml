@@ -10,3 +10,4 @@
         maxMilestonesPerRun: 12
         maxActivationsPerRun: 40
         maxParallel: 4
+        successionAfterSpawns: 32

@@ -44,7 +44,7 @@ export function apply(ctx, config = {}) {
     maxMilestoneRepairs: config.maxMilestoneRepairs ?? 2,
     maxMilestonesPerRun: config.maxMilestonesPerRun ?? 12,
     maxFinalAudits: config.maxFinalAudits ?? 2,
-    successionAfterSpawns: config.successionAfterSpawns ?? 16,
+    successionAfterSpawns: config.successionAfterSpawns ?? 32,
     ...overrides,
   });
 
