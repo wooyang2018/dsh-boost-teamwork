@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Boost + Teamwork",
+    "description": "Adds /boost deep iterative reasoning and /teamwork long-horizon agent teams to DeepSeek Harness, with persisted runs, independent gates and evidence checks.",
+    "detail": "docs/DETAIL.md"
+  }
+}

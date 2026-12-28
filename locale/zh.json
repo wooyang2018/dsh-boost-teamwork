@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Boost + Teamwork",
+    "description": "为 DeepSeek Harness 增加 /boost 深度迭代推理与 /teamwork 长程多里程碑团队，带持久化运行、独立门禁与证据校验。",
+    "detail": "docs/DETAIL.md"
+  }
+}

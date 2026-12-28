@@ -1,0 +1,12 @@
+# DSH bundle: one Host row owns commands, tools, orchestration state and the scheduler.
+# The browser half (src/client/client.js) registers the panel and composer entry.
+- insert:
+    - id: dsh-boost-teamwork
+      name: dsh-boost-teamwork
+      config:
+        maxImprovementRounds: 1
+        maxImprovementsCap: 2
+        maxMilestoneRepairs: 2
+        maxMilestonesPerRun: 12
+        maxActivationsPerRun: 40
+        maxParallel: 4
