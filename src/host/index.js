@@ -1,30 +1,22 @@
-// Boost + Teamwork — DSH Host plugin entry (S0 probe).
-// Registers /boost, /teamwork commands and the bt_status tool through real DSH services.
+// Boost + Teamwork — DSH Host plugin entry.
+// Registers /boost, /teamwork commands and model-facing tools that drive the persisted
+// runs in the orchestrator engine. Host services are bound lazily so the plugin still
+// loads in profiles that omit optional services.
+import { Orchestrator } from './engine.js';
+import { createUserMessage } from './message.js';
+
 export const name = 'boost-teamwork';
 export const inject = ['commands', 'tools', 'sessionProjections'];
-const OPTIONAL = ['subagents', 'goals', 'systemPrompt', 'agentTeams', 'worktrees', 'userQuestions', 'storageDomain', 'agentDefaultModel', 'jobs'];
-const runtime = { ready: {} };
+const OPTIONAL = ['subagents', 'goals', 'systemPrompt', 'agentTeams', 'worktrees', 'storageDomain', 'agentDefaultModel', 'jobs'];
+const runtime = { ready: {}, ctx: undefined };
 
 const VERSION = '0.1.0';
 
-/** Build a user message the same way other host plugins do: role/source/content. */
-function userMessage(text, sourceKind) {
-  return {
-    id: `bt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-    role: 'user',
-    content: [{ type: 'text', text }],
-    source: { kind: sourceKind },
-  };
+function textOf(blocks) {
+  return (blocks || []).filter((b) => b && b.type === 'text').map((b) => b.text).join('\n');
 }
 
-export function apply(ctx, config) {
-  const state = {
-    startedAt: Date.now(),
-    version: VERSION,
-    runs: [],
-  };
-
-  // Optional services are resolved through ctx.inject so the plugin still loads in profiles that omit them.
+export function apply(ctx, config = {}) {
   const available = runtime.ready;
   for (const svc of OPTIONAL) {
     try {
@@ -33,89 +25,224 @@ export function apply(ctx, config) {
     } catch { /* unavailable in this composition */ }
   }
   runtime.ctx = ctx;
-  ctx.logger?.info?.(`[boost-teamwork] loaded v${VERSION}; services: ${JSON.stringify(available)}`);
 
-  // Command: /boost
+  // State dir: $DSH_HOME/boost-teamwork or a plugin-config override.
+  const home = process.env.DSH_HOME || `${process.env.USERPROFILE || process.env.HOME || '.'}/.dsh`;
+  const stateDir = config.stateDir || `${home}/boost-teamwork`;
+  const engine = new Orchestrator({ stateDir });
+  ctx.effect(() => () => engine.dispose());
+  // Restart recovery from journals (tampered journals are skipped, never replayed).
+  const recovered = engine.recoverAll();
+  ctx.logger?.info?.(`[boost-teamwork] v${VERSION} stateDir=${stateDir} recovered=${JSON.stringify(recovered)}`);
+
+  const policyOf = (overrides = {}) => ({
+    maxImprovementRounds: overrides.improvementRounds ?? config.maxImprovementRounds ?? 1,
+    maxImprovementsCap: config.maxImprovementsCap ?? 2,
+    maxActivations: config.maxActivations ?? 12,
+    maxMilestoneRepairs: config.maxMilestoneRepairs ?? 2,
+    maxMilestonesPerRun: config.maxMilestonesPerRun ?? 12,
+    maxFinalAudits: config.maxFinalAudits ?? 2,
+    successionAfterSpawns: config.successionAfterSpawns ?? 16,
+    ...overrides,
+  });
+
+  // ---------- commands ----------
   ctx.effect(function* () {
-      yield ctx.commands.register({
-    name: 'boost',
-    description: 'Boost deep reasoning: iterative implement / challenge / re-verify pipeline.',
-    input: { hint: '<task>' },
-    handler(invocation) {
-      const text = invocation.rawInput.trim();
-      if (!text) return { kind: 'error', text: '用法：/boost <任务描述>' };
-      state.runs.push({ mode: 'boost', text, at: Date.now(), sessionId: invocation.agent.id });
-      ctx.logger?.info?.(`[boost-teamwork] /boost received from ${invocation.agent.id}: ${text.slice(0, 80)}`);
-      return { kind: 'success', text: `Boost 任务已接收（S0 探针）：${text.slice(0, 120)}` };
-    },
-  });
+    yield ctx.commands.register({
+      name: 'boost',
+      description: 'Boost deep reasoning: iterative implement / challenge / re-verify pipeline.',
+      input: { hint: '<task>' },
+      handler(invocation) {
+        const task = invocation.rawInput.trim();
+        if (!task) return { kind: 'error', text: '用法：/boost <任务描述>' };
+        const run = engine.startBoost({ task, sessionId: invocation.agent.id, policy: policyOf() });
+        const wakeText = [
+          'Boost run started in this session. Follow the Boost orchestrator protocol:',
+          '1) Route the task first (solo | coder | investigator) by calling bt_boost_triage with run_id, route and reasoning. Do not explore or plan before triage.',
+          '2) The host will dispatch the pipeline coordinator and workers; you will be woken to verify each round.',
+          `run_id: ${run.id}`,
+          `Task (verbatim): ${task}`,
+        ].join('\n');
+        try {
+          invocation.agent.followup(createUserMessage({ content: [{ type: 'text', text: wakeText }], source: { kind: 'user' } }));
+        } catch (e) {
+          ctx.logger?.warn?.(`[boost-teamwork] followup after /boost failed: ${e?.message || e}`);
+        }
+        return { kind: 'success', text: `Boost 运行已创建：${run.id}。请告诉我是否继续（路由与派发由插件驱动）。` };
+      },
+    });
   });
 
-  // Command: /teamwork
   ctx.effect(function* () {
-      yield ctx.commands.register({
-    name: 'teamwork',
-    description: 'Teamwork: scoping interview then long-horizon multi-milestone agent team.',
-    input: { hint: '[mode=development|demo|benchmark] [path=general|focused] <goal>' },
-    handler(invocation) {
-      const text = invocation.rawInput.trim();
-      if (!text) return { kind: 'error', text: '用法：/teamwork <目标描述>' };
-      state.runs.push({ mode: 'teamwork', text, at: Date.now(), sessionId: invocation.agent.id });
-      ctx.logger?.info?.(`[boost-teamwork] /teamwork received from ${invocation.agent.id}: ${text.slice(0, 80)}`);
-      return { kind: 'success', text: `Teamwork 目标已接收（S0 探针）：${text.slice(0, 120)}` };
-    },
-  });
+    yield ctx.commands.register({
+      name: 'teamwork',
+      description: 'Teamwork: scoping interview then long-horizon multi-milestone agent team.',
+      input: { hint: '[skip-interview] [mode=development|demo|benchmark] [path=general|focused] <goal>' },
+      handler(invocation) {
+        const raw = invocation.rawInput.trim();
+        if (!raw) return { kind: 'error', text: '用法：/teamwork <目标描述>' };
+        // Parse flags here without importing the kernel's ESM-only helpers twice.
+        let rest = raw; const flags = { skipInterview: false, mode: undefined, path: undefined }; const errors = [];
+        for (;;) {
+          const m = /^\[([^\]]+)\]\s*(.*)$/su.exec(rest);
+          if (!m) break;
+          const token = m[1].trim();
+          if (token === 'skip-interview') flags.skipInterview = true;
+          else if (token.startsWith('mode=')) flags.mode = token.slice(5);
+          else if (token.startsWith('path=')) flags.path = token.slice(5);
+          else { errors.push(`unknown flag [${token}]`); break; }
+          rest = m[2];
+        }
+        if (flags.mode && !['development', 'demo', 'benchmark'].includes(flags.mode)) errors.push(`invalid integrity mode "${flags.mode}"`);
+        if (flags.path && !['general', 'focused', 'review'].includes(flags.path)) errors.push(`path "${flags.path}" is not supported yet (supported: general, focused)`);
+        if (errors.length) return { kind: 'error', text: errors.join('; ') };
+        const goal = rest.trim();
+        if (!goal) return { kind: 'error', text: '用法：/teamwork <目标描述>' };
+        const run = engine.startTeamwork({
+          goal, sessionId: invocation.agent.id, policy: policyOf(), mode: flags.mode || 'development',
+          executionPath: flags.path || 'general', skipInterview: flags.skipInterview,
+        });
+        engine.transition(run.id, { type: 'start', skipInterview: flags.skipInterview });
+        const wakeText = flags.skipInterview
+          ? `Teamwork run ${run.id} started with [skip-interview]. Goal: ${goal}\nCall bt_teamwork_status for the next action; the interview is skipped and approval is still required unless the host approved it.`
+          : `Teamwork run ${run.id} started. Goal: ${goal}\nFollow the Teamwork Sentinel protocol: conduct the scoping interview (9-step checklist) and write the prompt draft with bt_teamwork_draft; do not spawn any worker before explicit user approval.`;
+        try {
+          invocation.agent.followup(createUserMessage({ content: [{ type: 'text', text: wakeText }], source: { kind: 'user' } }));
+        } catch (e) {
+          ctx.logger?.warn?.(`[boost-teamwork] followup after /teamwork failed: ${e?.message || e}`);
+        }
+        return { kind: 'success', text: `Teamwork 运行已创建：${run.id}（${flags.skipInterview ? '跳过访谈' : '进入访谈'}）。` };
+      },
+    });
   });
 
-  // Tool: bt_status (model-facing probe). parameters use ParameterSchemaSpec (property map).
+  // ---------- tools ----------
+  const textOut = (label) => ({
+    schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } },
+    render: (_args, value) => [{ type: 'text', text: String(value.text) }],
+  });
+
   ctx.effect(() => ctx.tools.register({
     name: 'bt_status',
-    description: 'Report Boost + Teamwork orchestration state for the current session.',
-    parameters: {},
-    output: {
-      schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } },
-      render: (_args, value) => [{ type: 'text', text: String(value.text) }],
-    },
-    async execute(_args, exec) {
-      const agent = exec.agent;
-      const lines = [
-        `boost-teamwork v${VERSION}`,
-        `agent: ${agent ? agent.id : '(none)'}`,
-        `runs: ${state.runs.length}`,
-        `services: ${JSON.stringify(available)}`,
-      ];
-      if (agent) {
-        try {
-          const goal = ctx.get('goals')?.get(agent);
-          lines.push(`goal: ${goal ? goal.phase : 'none'}`);
-          lines.push(`session seq: ${agent.session.seq}`);
-          lines.push(`status: ${agent.status}`);
-        } catch (e) {
-          lines.push(`probe error: ${e.message}`);
-        }
-      }
+    description: 'Report Boost + Teamwork runs started in this session (state, next action, budgets).',
+    parameters: { run_id: { type: 'string', description: 'Optional run id; omit to list runs for this session.' } },
+    output: { ...textOut(), schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } } },
+    async execute(args, exec) {
+      const sid = exec.agent?.id;
+      let runs;
+      if (args.run_id) runs = [engine.status(args.run_id)].filter(Boolean);
+      else runs = engine.list().filter((r) => !sid || r.sessionId === sid).map((r) => engine.status(r.id));
+      const lines = runs.length === 0 ? ['no runs in this session'] : runs.map((r) => JSON.stringify(r));
+      lines.unshift(`boost-teamwork v${VERSION} runs=${runs.length}`);
       return { text: lines.join('\n') };
     },
   }));
 
-  // Probe: inject context into the owning agent. inject() is model-facing context for the
-  // next pre-step and does not wake an idle agent; followup() wakes it.
   ctx.effect(() => ctx.tools.register({
-    name: 'bt_probe_inject',
-    description: 'S0 probe: inject a note into the current agent inbox to verify the message shape.',
+    name: 'bt_boost_triage',
+    description: 'Record the Boost route for a run: solo (trivial/non-engineering), coder (implementation/fix), investigator (read-only root-cause/audit).',
     parameters: {
-      message: { type: 'string', required: true, description: 'Text to inject.' },
+      run_id: { type: 'string', required: true, description: 'Boost run id.' },
+      route: { type: 'string', required: true, enum: ['solo', 'coder', 'investigator'], description: 'Chosen route.' },
+      reasoning: { type: 'string', description: 'One line why this route fits.' },
     },
-    output: {
-      schema: { type: 'object', additionalProperties: false, required: ['queued'], properties: { queued: { type: 'boolean' } } },
-      render: (_args, value) => [{ type: 'text', text: value.queued ? 'injected' : 'not injected' }],
-    },
+    output: textOut(),
     async execute(args, exec) {
-      if (!exec.agent) return { queued: false };
-      exec.agent.inject(userMessage(String(args.message), 'boost-teamwork'));
-      return { queued: true };
+      const st = engine.transition(String(args.run_id), { type: 'route', route: String(args.route), reasoning: String(args.reasoning || '') });
+      return { text: `route=${st.route} state=${st.state} next=${engine.status(st.id).next}` };
     },
   }));
 
-  ctx.logger?.info?.(`[boost-teamwork] commands+tools registered (sessionProjections=${typeof ctx.sessionProjections?.register})`);
+  ctx.effect(() => ctx.tools.register({
+    name: 'bt_boost_verify',
+    description: 'Lead verification verdict for a Boost round: pass | revise | reject, with evidence (recorded command output or checked files).',
+    parameters: {
+      run_id: { type: 'string', required: true, description: 'Boost run id.' },
+      verdict: { type: 'string', required: true, enum: ['pass', 'revise', 'reject'], description: 'pass only when every requirement and test check is verified.' },
+      summary: { type: 'string', description: 'Concise one-paragraph verification summary.' },
+      evidence: { type: 'string', description: 'Verified facts: commands/exit codes, files checked, gaps found.' },
+    },
+    output: textOut(),
+    async execute(args, exec) {
+      const st = engine.transition(String(args.run_id), { type: 'lead_verify', verdict: String(args.verdict), summary: String(args.summary || ''), evidence: [{ summary: String(args.evidence || '') }] });
+      return { text: `state=${st.state} humanReason=${st.humanReason || '-'}` };
+    },
+  }));
+
+  ctx.effect(() => ctx.tools.register({
+    name: 'bt_run_action',
+    description: 'Control a run: pause (human gate decision continue/abort/accept), or drive the next step.',
+    parameters: {
+      run_id: { type: 'string', required: true, description: 'Run id.' },
+      action: { type: 'string', required: true, enum: ['continue', 'abort', 'accept', 'status', 'drive'], description: 'Decision or query.' },
+    },
+    output: textOut(),
+    async execute(args, exec) {
+      const id = String(args.run_id); const st0 = engine.get(id);
+      if (!st0) return { text: `unknown run ${id}` };
+      if (args.action === 'status') return { text: JSON.stringify(engine.status(id)) };
+      if (args.action === 'drive') {
+        if (st0.mode !== 'boost') return { text: 'drive is implemented for boost runs; teamwork driving uses bt_teamwork_event' };
+        const r = await engine.driveBoost(id, {
+          wakeLead: (_s, text) => { try { exec.agent?.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })); } catch { /* best effort */ } },
+          notifyHuman: (_s, text) => { try { exec.agent?.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })); } catch { /* best effort */ } },
+          activate: async (s, role) => ({ activationId: 'driver-no-adapter', status: 'error', summary: `no subagent adapter wired yet for ${role}` }),
+        });
+        return { text: JSON.stringify(r) };
+      }
+      // human decisions for both modes
+      const event = st0.mode === 'boost' ? { type: args.action === 'continue' ? 'human_resume' : 'human_resume', decision: String(args.action) } : { type: 'human_decision', decision: String(args.action) };
+      if (st0.mode === 'boost' && args.action === 'abort') event.type = 'human_resume';
+      const st = engine.transition(id, event);
+      return { text: `state=${st.state}` };
+    },
+  }));
+
+  ctx.effect(() => ctx.tools.register({
+    name: 'bt_teamwork_draft',
+    description: 'Submit the Phase 1 prompt draft for approval (Teamwork). No worker can start before approval.',
+    parameters: {
+      run_id: { type: 'string', required: true, description: 'Teamwork run id.' },
+      promptDraft: { type: 'string', required: true, description: 'Full prompt draft markdown per the 9-step checklist.' },
+    },
+    output: textOut(),
+    async execute(args) {
+      const st = engine.transition(String(args.run_id), { type: 'draft_ready', promptDraft: String(args.promptDraft) });
+      return { text: `state=${st.state}` };
+    },
+  }));
+
+  ctx.effect(() => ctx.tools.register({
+    name: 'bt_teamwork_approve',
+    description: 'Approve a Teamwork prompt draft (explicit user approval required) and start the project orchestrator.',
+    parameters: {
+      run_id: { type: 'string', required: true, description: 'Teamwork run id.' },
+      promptDraft: { type: 'string', description: 'Final spec (optional).' },
+      mode: { type: 'string', enum: ['development', 'demo', 'benchmark'], description: 'Integrity mode override.' },
+    },
+    output: textOut(),
+    async execute(args) {
+      const st = engine.transition(String(args.run_id), { type: 'approve', promptDraft: args.promptDraft, mode: args.mode });
+      return { text: `state=${st.state}` };
+    },
+  }));
+
+  ctx.effect(() => ctx.tools.register({
+    name: 'bt_teamwork_event',
+    description: 'Advance a Teamwork run: orchestrator_started, plan, milestone_started, milestone_review, gate_result, milestone_repair_started, successor_started, final_audit.',
+    parameters: {
+      run_id: { type: 'string', required: true, description: 'Teamwork run id.' },
+      event: { type: 'string', required: true, description: 'Event name.' },
+      payload: { type: 'string', description: 'JSON payload for the event (e.g. {"milestones":[...]}).' },
+    },
+    output: textOut(),
+    async execute(args) {
+      let payload = {};
+      try { payload = args.payload ? JSON.parse(String(args.payload)) : {}; } catch (e) { return { text: `invalid payload JSON: ${e.message}` }; }
+      const st = engine.transition(String(args.run_id), { ...payload, type: String(args.event) });
+      return { text: JSON.stringify({ state: st.state, planErrors: st.planErrors, milestone: st.milestones?.find((m) => m.id === payload.id)?.state }) };
+    },
+  }));
+
+  ctx.logger?.info?.(`[boost-teamwork] commands+tools registered`);
 }

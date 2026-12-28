@@ -148,6 +148,15 @@ export function reduceTeamwork(state, event) {
       if (event.path) s.executionPath = event.path;
       return stamp(s);
     }
+    case 'successor_started': {
+      if (s.state !== 'orchestrating') return s;
+      s.generation += 1;
+      s.spawnCount = 0;
+      // the successor orchestrator itself counts toward total activations, not the per-generation spawn count
+      s.activations += 1;
+      s.generationSessionId = event.childId;
+      return stamp(s);
+    }
     case 'orchestrator_started': {
       if (s.state !== 'approved' && s.state !== 'orchestrating') return s;
       s.generation += 1;
@@ -223,14 +232,6 @@ export function reduceTeamwork(state, event) {
       m.workerAttempts += 1;
       s.spawnCount += 1; s.activations += 1;
       s.currentMilestone = m.id;
-      return stamp(s);
-    }
-    case 'successor_started': {
-      if (s.state !== 'orchestrating') return s;
-      s.generation += 1;
-      s.spawnCount = 0;
-      s.activations += 1;
-      s.generationSessionId = event.childId;
       return stamp(s);
     }
     case 'final_audit': {
