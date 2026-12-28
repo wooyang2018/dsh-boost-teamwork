@@ -4,6 +4,7 @@
 // loads in profiles that omit optional services.
 import { Orchestrator } from './engine.js';
 import { createUserMessage } from './message.js';
+import { HostAdapter } from './adapter.js';
 
 export const name = 'boost-teamwork';
 export const inject = ['commands', 'tools', 'sessionProjections'];
@@ -30,6 +31,7 @@ export function apply(ctx, config = {}) {
   const home = process.env.DSH_HOME || `${process.env.USERPROFILE || process.env.HOME || '.'}/.dsh`;
   const stateDir = config.stateDir || `${home}/boost-teamwork`;
   const engine = new Orchestrator({ stateDir });
+  const adapter = new HostAdapter(ctx, { provider: config.subagentProvider || 'spawn', roles: config.roles || {} });
   ctx.effect(() => () => engine.dispose());
   // Restart recovery from journals (tampered journals are skipped, never replayed).
   const recovered = engine.recoverAll();
@@ -183,10 +185,15 @@ export function apply(ctx, config = {}) {
       if (args.action === 'status') return { text: JSON.stringify(engine.status(id)) };
       if (args.action === 'drive') {
         if (st0.mode !== 'boost') return { text: 'drive is implemented for boost runs; teamwork driving uses bt_teamwork_event' };
+        const agent = exec.agent;
         const r = await engine.driveBoost(id, {
-          wakeLead: (_s, text) => { try { exec.agent?.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })); } catch { /* best effort */ } },
-          notifyHuman: (_s, text) => { try { exec.agent?.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })); } catch { /* best effort */ } },
-          activate: async (s, role) => ({ activationId: 'driver-no-adapter', status: 'error', summary: `no subagent adapter wired yet for ${role}` }),
+          wakeLead: (s, text) => adapter.wakeLead(agent, `${text}\nrun_id: ${s.id}`),
+          notifyHuman: (s, text) => adapter.notifyHuman(agent, `${text}\nrun_id: ${s.id}`),
+          activate: async (s, role, round) => {
+            const prompt = adapter.promptFor(role === 'boost_worker_l0' ? 'workerL0' : role === 'boost_improvement_worker' ? 'improvementWorker' : role === 'boost_investigator_worker' ? 'investigatorWorker' : role === 'boost_falsifier_worker' ? 'falsifierWorker' : 'workerL0') || '';
+            const full = `${prompt}\n\n---\nOriginal task (verbatim):\n${s.task}\n\nPrevious round summary (prior_attempt, for improvement roles):\n${JSON.stringify(s.attempts.slice(-1)[0] || null)}`;
+            return adapter.activate({ role, prompt: full, parent: agent, name: `${role}-${s.id}-${round}` });
+          },
         });
         return { text: JSON.stringify(r) };
       }

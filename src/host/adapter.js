@@ -1,0 +1,83 @@
+// Host adapter: dispatch a role prompt as a continuable subagent activation through
+// ctx.subagents.startActivation, and wake the lead agent with followup. All failures are
+// reported as data; the engine records them and escalates to a human gate.
+import { createUserMessage } from './message.js';
+import { BOOST, TEAMWORK } from '../prompts/roles.js';
+
+const PROMPTS = { ...BOOST, ...TEAMWORK };
+
+/** Roles that must never write repository source files. */
+export const READ_ONLY_ROLES = new Set(['teamwork_explorer', 'teamwork_reviewer', 'teamwork_challenger', 'teamwork_auditor', 'teamwork_victory_auditor', 'boost_falsifier_worker']);
+
+export class HostAdapter {
+  constructor(ctx, options = {}) {
+    this.ctx = ctx;
+    this.options = options; // { provider, roles: { role: { model, reasoningEffort } } }
+  }
+
+  subagents() { return this.ctx.get('subagents'); }
+
+  /** Build the role prompt for a dispatch with concrete placeholders substituted. */
+  promptFor(role, vars = {}) {
+    const template = PROMPTS[role];
+    if (!template) return undefined;
+    return template.replace(/\{\{(\w+)\}\}/g, (_m, k) => (vars[k] !== undefined ? String(vars[k]) : `{{${k}}}`));
+  }
+
+  /**
+   * Start one activation and wait for its terminal result.
+   * Returns { activationId, childId, status, summary, stopReason }.
+   * The child runs with the prompt as its first user turn; it may resume later via sendMessage.
+   */
+  async activate({ role, prompt, parent, name, cwd, agentOptions, maxDepth = 0, signal, onStarted }) {
+    const subagents = this.subagents();
+    if (!subagents) return { activationId: undefined, status: 'error', summary: 'subagents service unavailable' };
+    const provider = this.options.provider || 'spawn';
+    const roleCfg = this.options.roles?.[role] || {};
+    const text = prompt || this.promptFor(role) || `Role: ${role}`;
+    const options = { ...(agentOptions || {}), ...(roleCfg.model ? { model: roleCfg.model } : {}), ...(roleCfg.reasoningEffort ? { reasoningEffort: roleCfg.reasoningEffort } : {}) };
+    const ac = new AbortController();
+    const abort = () => ac.abort();
+    signal?.addEventListener('abort', abort, { once: true });
+    try {
+      const activation = await subagents.startActivation({
+        provider, label: role, ...(name ? { name } : {}), delivery: 'parent',
+        prompt: [{ type: 'text', text }], parent,
+        ...(cwd ? { cwd } : {}),
+        ...(Object.keys(options).length ? { agentOptions: options } : {}),
+        maxDepth, signal: ac.signal,
+      });
+      onStarted?.({ childId: activation.childId, name: activation.name });
+      let res;
+      try {
+        res = await activation.result;
+      } finally {
+        await activation.dispose?.().catch(() => undefined);
+      }
+      const summary = (res.output || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+      return {
+        activationId: activation.childId,
+        status: res.stopReason === 'completed' ? 'completed' : 'error',
+        summary: summary.slice(0, 20000),
+        stopReason: res.stopReason,
+      };
+    } catch (e) {
+      return { activationId: undefined, status: 'error', summary: `activation failed: ${e?.message || e}`, stopReason: 'error' };
+    } finally {
+      signal?.removeEventListener('abort', abort);
+    }
+  }
+
+  /** Wake the lead agent with a follow-up turn (host-initiated). */
+  wakeLead(agent, text) {
+    try {
+      agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }));
+      return true;
+    } catch (e) {
+      this.ctx.logger?.warn?.(`[boost-teamwork] wakeLead failed: ${e?.message || e}`);
+      return false;
+    }
+  }
+
+  notifyHuman(agent, text) { return this.wakeLead(agent, text); }
+}
