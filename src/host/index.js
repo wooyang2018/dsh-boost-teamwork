@@ -9,7 +9,7 @@ import { snapshotProtected } from '../kernel/contract.js';
 
 export const name = 'boost-teamwork';
 export const inject = ['commands', 'tools', 'sessionProjections'];
-const OPTIONAL = ['subagents', 'goals', 'systemPrompt', 'agentTeams', 'worktrees', 'storageDomain', 'agentDefaultModel', 'jobs'];
+const OPTIONAL = ['subagents', 'goals', 'systemPrompt', 'agentTeams', 'worktrees', 'storageDomain', 'agentDefaultModel', 'jobs', 'webServer'];
 const runtime = { ready: {}, ctx: undefined };
 
 const VERSION = '0.1.0';
@@ -36,7 +36,9 @@ export function apply(ctx, config = {}) {
   ctx.effect(() => () => engine.dispose());
   // Authenticated read-only state route for the browser half (same-origin cookie session).
   try {
-    ctx.effect(() => ctx.webServer.register({
+    ctx.inject(['webServer'], (childCtx) => {
+      const webServer = childCtx.get('webServer');
+      childCtx.effect(() => webServer.register({
       kind: 'exact', path: '/api/boost-teamwork/state',
       handler: (request, response) => {
         if (request.method !== 'GET') { response.writeHead(405, { allow: 'GET' }); response.end(); return; }
@@ -49,7 +51,8 @@ export function apply(ctx, config = {}) {
         response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
         response.end(body);
       },
-    }));
+      }));
+    });
   } catch (e) {
     ctx.logger?.warn?.(`[boost-teamwork] state route not registered: ${e?.message || e}`);
   }
