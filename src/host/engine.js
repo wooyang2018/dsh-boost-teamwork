@@ -5,8 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createBoostRun, reduceBoost, boostNextAction, boostIsTerminal } from '../kernel/boost.mjs';
 import { createTeamworkRun, reduceTeamwork, teamworkNextAction, teamworkIsTerminal, parseTeamworkFlags } from '../kernel/teamwork.mjs';
-import { validateGateReport, recordToolResult } from '../kernel/evidence.js';
-import { snapshotProtected, verifyProtected, computeVerdict } from '../kernel/contract.js';
+import { recordToolResult } from '../kernel/evidence.js';
 
 function sha256(text) { return createHash('sha256').update(String(text)).digest('hex'); }
 
@@ -131,45 +130,9 @@ export class Orchestrator {
     const state = this.runs.get(id);
     const journal = this.journals.get(id);
     if (!state || !journal) throw new Error(`unknown run ${id}`);
-    // Teamwork: snapshot protected test/config files once the spec is approved (or the
-    // run's Git worktree is created later, e.g. after a [skip-interview] start), rooted
-    // at the run's isolated worktree checkout.
-    const acceptsWorktree = state.mode === 'teamwork' && !state.worktree && !state.protectedFiles
-      && ((event.type === 'approve' && ['awaiting_approval', 'requested', 'approved'].includes(state.state))
-        || (event.type === 'worktree_ready' && !['requested', 'interviewing', 'awaiting_approval', 'completed', 'aborted'].includes(state.state)));
-    const snapRoot = !acceptsWorktree ? undefined
-      : event.type === 'approve' ? (event.worktree?.path || event.projectRoot) : event.worktree?.path;
-    if (snapRoot && !state.protectedFiles) {
-      const snap = snapshotProtected(snapRoot);
-      journal.append({ type: 'protected_snapshot', files: snap.files, root: snapRoot });
-      state.protectedFiles = snap.files;
-      state.protectedRoot = snapRoot;
-    }
     journal.append(event);
     if (state.mode === 'boost') reduceBoost(state, event);
     else reduceTeamwork(state, event);
-    // Teamwork: verify protected files whenever a milestone gate round completes.
-    // The protected outcome is folded through kernel events so a restart replays the same state.
-    if (state.mode === 'teamwork' && event.type === 'gate_result' && Array.isArray(event.gates)) {
-      const allPass = event.gates.length > 0 && event.gates.every((g) => g.verdict === 'pass');
-      state.lastVerdict = computeVerdict({
-        gates: event.gates,
-        protectedOk: state.protectedOk !== false,
-      });
-      if (allPass && state.protectedFiles) {
-        const check = verifyProtected(state.protectedRoot, { files: state.protectedFiles });
-        journal.append({ type: 'protected_check', ok: check.ok, violations: check.violations });
-        state.protectedOk = check.ok;
-        if (!check.ok) {
-          const blocked = { type: 'protected_blocked', milestoneId: event.id, violations: check.violations };
-          journal.append(blocked);
-          reduceTeamwork(state, blocked);
-        }
-      }
-    }
-    if (state.mode === 'teamwork' && event.type === 'final_audit' && event.audit) {
-      state.lastVerdict = state.protectedOk === false ? 'refuted' : (event.audit.verdict === 'pass' && computeVerdict({ gates: event.audit.gates || [], protectedOk: true }) === 'verified' ? 'verified' : (event.audit.verdict === 'pass' ? 'unverified' : 'refuted'));
-    }
     this.saveState(state);
     this.emitChange(id, event.type);
     return state;
@@ -204,8 +167,6 @@ export class Orchestrator {
       for (const rec of journal.events) {
         if (rec.type === 'run_created') continue;
         if (rec.type === 'tool_result') { recordToolResult(this.toolIndex, rec.seq, rec.cmd, rec.exitCode, rec.stdout); continue; }
-        if (rec.type === 'protected_snapshot') { state.protectedFiles = rec.files; state.protectedRoot = rec.root; continue; }
-        if (rec.type === 'protected_check') { state.protectedOk = rec.ok; continue; }
         if (created.mode === 'boost') reduceBoost(state, rec); else reduceTeamwork(state, rec);
       }
       this.runs.set(name, state);
@@ -292,9 +253,9 @@ export class Orchestrator {
     const s = this.runs.get(id);
     if (!s || s.mode !== 'teamwork') throw new Error(`not a teamwork run: ${id}`);
     if (s.state === 'completed' || s.state === 'aborted') return { kind: 'terminal', state: s.state };
-    if (s.state === 'awaiting_human' || s.state === 'rejected') {
-      deps.notifyHuman?.(s, `Teamwork run ${s.id} needs a human decision: ${s.humanReason || 'rejected'}`);
-      return { kind: 'human_gate', reason: s.humanReason || 'rejected' };
+    if (s.state === 'awaiting_human') {
+      deps.notifyHuman?.(s, `Teamwork run ${s.id} needs a human decision: ${s.humanReason || 'awaiting_human'}`);
+      return { kind: 'human_gate', reason: s.humanReason || 'awaiting_human' };
     }
     if (s.state === 'requested' || s.state === 'interviewing') {
       deps.wakeLead?.(s, `Teamwork run ${s.id}: continue the scoping interview and submit the prompt draft with bt_teamwork_draft.`);
@@ -366,25 +327,11 @@ export class Orchestrator {
           return { role, verdict: parsed.verdict || (g.status === 'completed' ? 'pass' : 'revise'), findings: parsed.findings || [], evidence: parsed.evidence || [] };
         }));
         this.transition(id, { type: 'gate_result', id: milestone.id, gates: gateResults });
-        if (s.state === 'awaiting_human') {
-          deps.notifyHuman?.(s, `Teamwork run ${s.id}: ${s.humanReason}`);
-          return { kind: 'human_gate', reason: s.humanReason };
-        }
-        if (milestone.state === 'approved' && s.policy.reviewGate === 'human') {
-          this.transition(id, { type: 'milestone_human_gate', id: milestone.id });
-          deps.notifyHuman?.(s, `Teamwork run ${s.id}: milestone ${milestone.id} approved by gates; human review required.`);
-          return { kind: 'human_gate', reason: 'milestone_gate' };
-        }
         return { kind: 'milestone_done', milestone: milestone.id, state: milestone.state, gates: gateResults.map((g) => ({ role: g.role, verdict: g.verdict })) };
       }
-      if (action.kind === 'activate' && action.role === 'teamwork_victory_auditor') {
-        const g = await deps.activate(s, 'teamwork_victory_auditor', { phase: 'final_audit', milestones: s.milestones.map((m) => ({ id: m.id, state: m.state })) });
-        const parsed = g.parsed || parseJsonFromSummary(g.summary) || {};
-        const audit = { verdict: parsed.verdict || (g.status === 'completed' ? 'pass' : 'fail'), findings: parsed.findings || [], evidence: parsed.evidence || [], summary: String(g.summary || '').slice(0, 4000) };
-        this.transition(id, { type: 'final_audit', audit });
-        if (s.state === 'rejected') { deps.notifyHuman?.(s, `Victory audit rejected; repair and re-audit.`); }
-        if (s.state === 'awaiting_human') { deps.notifyHuman?.(s, `Teamwork run ${s.id}: ${s.humanReason}`); }
-        return { kind: 'final_audit', state: s.state, verdict: s.lastVerdict };
+      if (action.kind === 'finalize') {
+        this.transition(id, { type: 'finalize' });
+        return { kind: 'completed', state: s.state };
       }
       return { kind: 'noop', action };
     }
@@ -409,10 +356,12 @@ export function parseJsonFromSummary(text) {
 
 /** Gate role lineup by execution path and integrity mode. */
 export function rolesForGate(path, integrityMode) {
+  const testWriter = 'teamwork_test_writer';
   const reviewer = 'teamwork_reviewer';
   const challenger = 'teamwork_challenger';
-  const auditor = 'teamwork_auditor';
-  if (path === 'focused') return [reviewer, challenger, auditor];
-  if (integrityMode === 'benchmark') return ['teamwork_reviewer', 'teamwork_challenger', auditor, 'teamwork_auditor'];
-  return ['teamwork_reviewer', 'teamwork_challenger', auditor];
+  // Official split: Gate 1 = test writer runs the canonical build/test/benchmark;
+  // Gate 2 = reviewer shards (one per ~500KB of reviewed code) plus challenger
+  // shards at about half that ratio, at least one. The host runs them in parallel.
+  if (integrityMode === 'benchmark') return [testWriter, reviewer, reviewer, challenger];
+  return [testWriter, reviewer, challenger];
 }

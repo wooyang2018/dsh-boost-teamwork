@@ -16,8 +16,7 @@ test('read-only dispatch detection by role prefix', () => {
 test('read-only dispatch detection by activation-name alias', () => {
   assert.equal(isReadOnlyDispatch('reviewer-abc123-audit'), true);
   assert.equal(isReadOnlyDispatch('challenger-abc123-audit'), true);
-  assert.equal(isReadOnlyDispatch('auditor-abc123-audit'), true);
-  assert.equal(isReadOnlyDispatch('victory-auditor-abc123-step'), true);
+  assert.equal(isReadOnlyDispatch('test-writer-abc123-gate'), true);
   assert.equal(isReadOnlyDispatch('explorer-abc123-impl'), true);
   assert.equal(isReadOnlyDispatch('falsifier-abc123-2'), true);
   assert.equal(isReadOnlyDispatch('orchestrator-abc123-plan'), false);
@@ -30,7 +29,7 @@ test('read-only deny set covers write, exec and delegation tools', () => {
   for (const t of ['write', 'edit', 'apply_patch', 'pwsh', 'bash', 'subagent', 'subagent_fork', 'send_message', 'plugin_manager']) {
     assert.equal(READ_ONLY_DENY_TOOLS.has(t), true, t);
   }
-  for (const r of ['teamwork_explorer', 'teamwork_reviewer', 'teamwork_challenger', 'teamwork_auditor', 'teamwork_victory_auditor', 'boost_falsifier_worker']) {
+  for (const r of ['teamwork_explorer', 'teamwork_reviewer', 'teamwork_challenger', 'teamwork_test_writer', 'boost_falsifier_worker']) {
     assert.equal(READ_ONLY_ROLES.has(r), true, r);
   }
 });

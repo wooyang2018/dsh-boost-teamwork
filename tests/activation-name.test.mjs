@@ -14,8 +14,7 @@ test('activationName satisfies the DSH subagent naming rule', () => {
     ['teamwork_worker', 'implement'],
     ['teamwork_reviewer', 'audit'],
     ['teamwork_challenger', 'audit'],
-    ['teamwork_auditor', 'audit'],
-    ['teamwork_victory_auditor', 'step'],
+    ['teamwork_test_writer', 'gate'],
   ];
   for (const [role, tag] of cases) {
     const name = activationName(role, tag);
@@ -36,5 +35,5 @@ test('activationName is unique per activation so retries never collide', () => {
 
 test('activationName keeps distinct tags when a fixed nonce is supplied', () => {
   assert.notEqual(activationName('teamwork_orchestrator', 'plan', 'abc123'), activationName('teamwork_orchestrator', 'plan-successor', 'abc123'));
-  assert.match(activationName('teamwork_victory_auditor', 'step', 'abc123'), /^victory-auditor-abc123-step$/);
+  assert.match(activationName('teamwork_test_writer', 'gate', 'abc123'), /^test-writer-abc123-gate$/);
 });

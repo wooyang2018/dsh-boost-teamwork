@@ -1,6 +1,6 @@
-// Teamwork state machine (spec §3, §4). Pure functions; no host imports.
+// Teamwork state machine. Pure functions; no host imports.
 // Phases: requested -> interviewing -> awaiting_approval -> approved (no workers before approval)
-//   -> orchestrating(gen k) -> final_audit -> completed | rejected(remanded) | aborted | awaiting_human
+//   -> orchestrating(gen k) -> completed | aborted | awaiting_human
 export const TEAMWORK_PATHS = ['general', 'focused', 'review', 'proof', 'proof-large'];
 export const IMPLEMENTED_PATHS = new Set(['general', 'focused']);
 export const INTEGRITY_MODES = ['development', 'demo', 'benchmark'];
@@ -15,8 +15,6 @@ export const DEFAULT_TEAMWORK_POLICY = {
   maxParallel: 4,
   successionAfterSpawns: 32,  // official 2.35 builtin: spawn count >= 32 AND all subagents complete
   maxMilestonesPerGen: 0,     // 0 = only the spawn threshold triggers succession
-  maxFinalAudits: 2,
-  reviewGate: 'auto',         // 'auto' keeps current behaviour; 'human' pauses at plan approval and every milestone boundary
   artifactMode: 'full',       // 'full' writes the .agents/teamwork bus; 'minimal' keeps only prompt_draft.md (official Reminder)
 };
 
@@ -44,14 +42,12 @@ export function createTeamworkRun({ id, goal, sessionId, policy = {}, mode = 'de
     contextPressure: false,    // host signal: context too large for the orchestrator
     milestones: [],            // { id, title, state, ownerFiles[], workerAttempts, gateRounds, gates[] }
     currentMilestone: null,
-    finalAudits: [],
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
 }
 
 function stamp(s) { s.updatedAt = Date.now(); return s; }
-function canAutoWork(s) { return s.state === 'orchestrating' && s.finalAudits.length === 0 || s.state === 'orchestrating'; }
 
 /** Parse leading bracket flags from a /teamwork input (spec §3). Returns { flags, body, errors }. */
 export function parseTeamworkFlags(raw) {
@@ -165,24 +161,6 @@ export function reduceTeamwork(state, event) {
       if (event.worktree) s.worktree = event.worktree;
       return stamp(s);
     }
-    case 'amend': {
-      // Controlled amendment of the frozen specification. Allowed only while orchestrating
-      // or awaiting a human gate; requires a non-empty reason and a new draft or hash.
-      if (!['orchestrating', 'awaiting_human', 'rejected'].includes(s.state)) return s;
-      if (!event.reason || !String(event.reason).trim()) { s.amendError = 'reason is required'; return stamp(s); }
-      if (!event.promptDraft && !event.promptDraftHash) { s.amendError = 'provide promptDraft or promptDraftHash'; return stamp(s); }
-      if (!Array.isArray(s.amendments)) s.amendments = [];
-      s.amendments.push({
-        at: Date.now(), reason: String(event.reason).trim(),
-        previousHash: s.promptDraftHash, previousDraft: s.promptDraft,
-        ...(event.affectedMilestones ? { affectedMilestones: event.affectedMilestones } : {}),
-      });
-      if (event.promptDraft) s.promptDraft = String(event.promptDraft);
-      if (event.promptDraftHash) s.promptDraftHash = String(event.promptDraftHash);
-      s.amendError = undefined;
-      s.revisedAt = Date.now();
-      return stamp(s);
-    }
     case 'child_started': {
       s.pendingChildren = (s.pendingChildren || 0) + 1;
       return stamp(s);
@@ -193,26 +171,6 @@ export function reduceTeamwork(state, event) {
     }
     case 'context_pressure': {
       s.contextPressure = event.pressure !== false;
-      return stamp(s);
-    }
-    case 'milestone_human_gate': {
-      // The milestone is ready to advance; reviewGate=human requires explicit human approval.
-      if (s.state !== 'orchestrating') return s;
-      const m = s.milestones.find((x) => x.id === event.id);
-      if (!m || m.state !== 'approved') return s;
-      s.state = 'awaiting_human';
-      s.humanReason = 'milestone_gate';
-      s.awaitingMilestone = m.id;
-      return stamp(s);
-    }
-    case 'milestone_human_approved': {
-      if (s.state !== 'awaiting_human' || s.humanReason !== 'milestone_gate') return s;
-      s.state = 'orchestrating';
-      s.humanReason = undefined;
-      for (const m of s.milestones) {
-        if (m.state === 'approved' && !m.humanApproved) m.humanApproved = true;
-      }
-      s.awaitingMilestone = undefined;
       return stamp(s);
     }
     case 'successor_started': {
@@ -301,24 +259,13 @@ export function reduceTeamwork(state, event) {
       s.currentMilestone = m.id;
       return stamp(s);
     }
-    case 'final_audit': {
-      if (s.state !== 'orchestrating') return s;
-      const audit = event.audit;
-      if (!audit) return s;
-      s.spawnCount += 1; s.activations += 1;
-      s.finalAudits.push(audit);
-      if (audit.verdict === 'pass') { s.state = 'completed'; return stamp(s); }
-      if (s.finalAudits.length >= s.policy.maxFinalAudits) { s.state = 'awaiting_human'; s.humanReason = 'final_audit_budget_exhausted'; return stamp(s); }
-      s.state = 'rejected';
-      s.humanReason = 'victory_rejected';
-      // reopen failed/rejected milestones for another repair round within budget
-      for (const m of s.milestones) if (m.state === 'rejected' || m.state === 'needs_revision') m.state = 'needs_revision';
-      return stamp(s);
-    }
-    case 'resume_after_rejection': {
-      if (s.state !== 'rejected' && s.state !== 'awaiting_human') return s;
-      s.state = 'orchestrating';
-      s.humanReason = undefined;
+    case 'finalize': {
+      // Official General path: Gate 1 (test writer) and Gate 2 (reviewer + challenger)
+      // pass on the final tree -> the run is complete; no separate victory auditor.
+      if (s.state !== 'orchestrating' || s.milestones.length === 0) return s;
+      if (!s.milestones.every((m) => m.state === 'approved')) return s;
+      s.state = 'completed';
+      s.completedAt = Date.now();
       return stamp(s);
     }
     case 'milestone_retry': {
@@ -344,49 +291,8 @@ export function reduceTeamwork(state, event) {
       }
       return s;
     }
-    case 'protected_blocked': {
-      if (s.state !== 'orchestrating' && s.state !== 'awaiting_human') return s;
-      const m = s.milestones.find((x) => x.id === event.milestoneId);
-      if (m) m.state = 'rejected';
-      s.protectedFailure = { milestoneId: event.milestoneId || null };
-      s.protectedViolations = Array.isArray(event.violations) ? event.violations : [];
-      s.protectedOk = false;
-      s.lastVerdict = 'refuted';
-      s.state = 'awaiting_human';
-      s.humanReason = 'protected_tests_changed';
-      if (s.currentMilestone === event.milestoneId) s.currentMilestone = null;
-      return stamp(s);
-    }
-    case 'protected_recheck_ok': {
-      if (s.state !== 'awaiting_human' || s.humanReason !== 'protected_tests_changed') return s;
-      const id = s.protectedFailure?.milestoneId;
-      const m = id ? s.milestones.find((x) => x.id === id) : undefined;
-      if (m) m.state = 'approved';
-      s.state = 'orchestrating';
-      s.humanReason = undefined;
-      s.protectedOk = true;
-      s.protectedViolations = [];
-      s.protectedFailure = undefined;
-      s.lastVerdict = 'unverified';
-      return stamp(s);
-    }
     case 'human_decision': {
-      if (s.state === 'rejected' && event.decision === 'continue') {
-        s.state = 'orchestrating';
-        s.humanReason = undefined;
-        return stamp(s);
-      }
       if (s.state !== 'awaiting_human') return s;
-      if (event.decision === 'continue' && s.humanReason === 'milestone_gate') {
-        // Approve the milestone boundary: mark every approved-but-unconfirmed milestone.
-        s.state = 'orchestrating';
-        s.humanReason = undefined;
-        for (const m of s.milestones) {
-          if (m.state === 'approved' && !m.humanApproved) m.humanApproved = true;
-        }
-        s.awaitingMilestone = undefined;
-        return stamp(s);
-      }
       if (event.decision === 'abort') { s.state = 'aborted'; s.humanReason = event.reason || 'human_abort'; return stamp(s); }
       if (event.decision === 'continue') { s.state = 'orchestrating'; s.humanReason = undefined; return stamp(s); }
       if (event.decision === 'accept') { s.state = 'completed'; s.humanReason = undefined; s.acceptedByHuman = true; return stamp(s); }
@@ -426,14 +332,13 @@ export function teamworkNextAction(s) {
       if (needsRevision) return { kind: 'activate', role: 'teamwork_worker', milestone: needsRevision.id, repair: true };
       const allApproved = s.milestones.every((m) => m.state === 'approved');
       if (allApproved && s.milestones.length > 0) {
-        return { kind: 'activate', role: 'teamwork_victory_auditor' };
+        return { kind: 'finalize' };
       }
       return { kind: 'none' };
     }
-    case 'rejected': return { kind: 'human_gate', reason: 'victory_rejected' };
     case 'awaiting_human': return { kind: 'human_gate', reason: s.humanReason };
     default: return { kind: 'none' };
   }
 }
 
-export function teamworkIsTerminal(s) { return ['completed', 'aborted', 'awaiting_human', 'rejected'].includes(s.state); }
+export function teamworkIsTerminal(s) { return ['completed', 'aborted', 'awaiting_human'].includes(s.state); }

@@ -52,10 +52,7 @@ function makeEnv(adapterOverrides = {}) {
         if (failWorker) return { activationId: undefined, status: 'error', summary: 'worker failed' };
         return { activationId: 'w', status: 'completed', summary: 'done' };
       }
-      if (role === 'teamwork_victory_auditor') {
-        return { activationId: 'v', status: 'completed', summary: JSON.stringify({ verdict: 'pass', evidence: [{ cmd: 'node --test', exitCode: 0 }] }) };
-      }
-      if (role === 'teamwork_reviewer' || role === 'teamwork_challenger' || role === 'teamwork_auditor') {
+      if (role === 'teamwork_reviewer' || role === 'teamwork_challenger' || role === 'teamwork_test_writer') {
         return { activationId: role, status: 'completed', summary: JSON.stringify({ verdict: 'pass', evidence: [{ cmd: 'node --test', exitCode: 0 }] }) };
       }
       return { activationId: role, status: 'completed', summary: 'done' };
@@ -66,7 +63,7 @@ function makeEnv(adapterOverrides = {}) {
   return { engine, runtime, adapter, agent, agents, sessionId, repo, pool, wakes, calls, setFailWorker: (v) => { failWorker = v; } };
 }
 
-test('runtime: Teamwork draft -> user approve (hash checked) -> autonomous plan/worker/gates/final audit', async () => {
+test('runtime: Teamwork draft -> user approve (hash checked) -> autonomous plan/worker/gates/finalize', async () => {
   const env = makeEnv();
   const { engine, runtime, agent, sessionId, wakes, calls } = env;
   const run = engine.startTeamwork({ goal: 'build thing', sessionId });
@@ -98,34 +95,14 @@ test('runtime: Teamwork draft -> user approve (hash checked) -> autonomous plan/
   assert.ok(st.worktree?.path && fs.existsSync(st.worktree.path), 'worktree created');
   assert.deepEqual(calls.slice(0, 2), ['teamwork_orchestrator', 'teamwork_worker']);
   assert.ok(calls.includes('teamwork_reviewer'));
-  assert.ok(calls.includes('teamwork_victory_auditor'));
+  assert.ok(calls.includes('teamwork_challenger'));
+  assert.ok(calls.includes('teamwork_test_writer'));
+  assert.ok(!calls.includes('teamwork_victory_auditor'));
   assert.equal(st.milestones[0].state, 'approved');
   assert.equal(runtime.view(run.id).attention, null);
   assert.ok(wakes.some((w) => /milestone plan is ready/i.test(w.text)), 'plan summary wake');
   assert.ok(wakes.some((w) => /Milestone m1 passed its gates/i.test(w.text)), 'milestone summary wake');
-  assert.ok(wakes.some((w) => /final audit confirmed completion/i.test(w.text)), 'completion summary wake');
-});
-
-test('runtime: reviewGate=human stops at milestone gate, presents an action card, continue resumes to completion', async () => {
-  const env = makeEnv();
-  const { engine, runtime, agent, sessionId, wakes, calls } = env;
-  const run = engine.startTeamwork({ goal: 'g', sessionId, policy: { reviewGate: 'human' } });
-  engine.transition(run.id, { type: 'start', skipInterview: true });
-  await runtime.kick(run.id);
-  let st = engine.get(run.id);
-  assert.equal(st.state, 'awaiting_human');
-  assert.equal(st.humanReason, 'milestone_gate');
-  const att = runtime.view(run.id).attention;
-  assert.equal(att.reason, 'teamwork-milestone-gate');
-  assert.deepEqual(att.actions.map((a) => a.verb), ['continue', 'abort']);
-  assert.ok(wakes.some((w) => /action-card-block/.test(w.text) || /action-card/.test(w.text)), 'card presentation wake');
-  assert.ok(!calls.includes('teamwork_victory_auditor'));
-  const res = runtime.applyUserDecision(run.id, 'continue');
-  assert.equal(res.ok, true);
-  await runtime.kick(run.id);
-  st = engine.get(run.id);
-  assert.equal(st.state, 'completed');
-  assert.ok(calls.includes('teamwork_victory_auditor'));
+  assert.ok(wakes.some((w) => /team run completed/i.test(w.text)), 'completion summary wake');
 });
 
 test('runtime: worker failure stops at attention; retryMilestone re-queues and continues', async () => {
@@ -146,38 +123,6 @@ test('runtime: worker failure stops at attention; retryMilestone re-queues and c
   await runtime.kick(run.id);
   st = engine.get(run.id);
   assert.equal(st.state, 'completed');
-});
-
-test('runtime: protected tests changed -> recheck after restore resumes; still modified refuses', async () => {
-  const env = makeEnv();
-  const { engine, runtime, agent, sessionId, repo } = env;
-  const run = engine.startTeamwork({ goal: 'g', sessionId });
-  engine.transition(run.id, { type: 'start', skipInterview: true });
-  engine.transition(run.id, { type: 'approve', promptDraft: '# spec', projectRoot: repo });
-  engine.get(run.id).worktree = { path: repo, branch: 'test-branch', baseCommit: 'x' };
-  engine.transition(run.id, { type: 'orchestrator_started', childId: 'o1' });
-  engine.transition(run.id, { type: 'plan', milestones: [{ id: 'm1', title: 'a', ownedFiles: ['a.js'] }] });
-  engine.transition(run.id, { type: 'milestone_started', id: 'm1' });
-  engine.transition(run.id, { type: 'milestone_review', id: 'm1' });
-  const target = path.join(repo, 'tests', 'a.test.js');
-  fs.writeFileSync(target, 'assert(false)');
-  engine.transition(run.id, { type: 'gate_result', id: 'm1', gates: [{ role: 'teamwork_reviewer', verdict: 'pass', evidence: [{ cmd: 't', exitCode: 0 }] }] });
-  let st = engine.get(run.id);
-  assert.equal(st.state, 'awaiting_human');
-  assert.equal(runtime.view(run.id).attention.reason, 'teamwork-protected-tests-changed');
-  // still modified -> refused, no state change
-  let res = runtime.applyUserDecision(run.id, 'recheckProtected');
-  assert.equal(res.ok, false);
-  assert.equal(res.code, 'protected-violation');
-  assert.equal(engine.get(run.id).state, 'awaiting_human');
-  // restore -> accepted & resumes
-  fs.writeFileSync(target, 'assert(true)');
-  res = runtime.applyUserDecision(run.id, 'recheckProtected');
-  assert.equal(res.ok, true, JSON.stringify(res));
-  assert.equal(engine.get(run.id).state, 'orchestrating');
-  assert.equal(engine.get(run.id).milestones[0].state, 'approved');
-  await runtime.kick(run.id);
-  assert.equal(engine.get(run.id).state, 'completed');
 });
 
 test('runtime: Boost coder auto round0 -> improvement -> verifying wake; verify pass completes; solo done on turn/end', async () => {
@@ -226,7 +171,7 @@ test('runtime: Boost coder auto round0 -> improvement -> verifying wake; verify 
 
 test('runtime: session-not-live refuses decisions; abort maps to cancel for Teamwork', async () => {
   const env = makeEnv();
-  const { engine, runtime, agent, sessionId, agents } = env;
+  const { engine, runtime, agent, sessionId, agents, setFailWorker } = env;
   const run = engine.startTeamwork({ goal: 'g', sessionId });
   engine.transition(run.id, { type: 'start' });
   runtime.recordTeamworkDraft(run.id, '# spec', agent);
@@ -241,10 +186,13 @@ test('runtime: session-not-live refuses decisions; abort maps to cancel for Team
   // abort a human-gate run -> cancel
   await runtime.kick(run.id);
   // run already completed by synthetic adapter; create a waiting one instead
-  const r2 = engine.startTeamwork({ goal: 'g2', sessionId, policy: { reviewGate: 'human' } });
+  const r2 = engine.startTeamwork({ goal: 'g2', sessionId });
   engine.transition(r2.id, { type: 'start', skipInterview: true });
+  setFailWorker(true);
   await runtime.kick(r2.id);
   assert.equal(engine.get(r2.id).state, 'awaiting_human');
+  assert.equal(engine.get(r2.id).humanReason, 'worker_failed');
+  setFailWorker(false);
   const ab = runtime.applyUserDecision(r2.id, 'abort');
   assert.equal(ab.ok, true);
   assert.equal(engine.get(r2.id).state, 'aborted');

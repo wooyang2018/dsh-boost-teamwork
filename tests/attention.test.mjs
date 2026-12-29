@@ -4,12 +4,6 @@ import { attentionOf } from '../src/kernel/attention.js';
 import { createBoostRun, reduceBoost, boostNextAction } from '../src/kernel/boost.mjs';
 import { createTeamworkRun, reduceTeamwork, teamworkNextAction } from '../src/kernel/teamwork.mjs';
 import { buildRunView, buildTimeline } from '../src/host/run-view.js';
-import { Orchestrator } from '../src/host/engine.js';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-
-function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'bt-attn-')); }
 
 test('attention: boost human gates map reasons to actions', () => {
   const run = createBoostRun({ id: 'b1', task: 't', sessionId: 's' });
@@ -38,7 +32,7 @@ test('attention: boost human gates map reasons to actions', () => {
   }
 });
 
-test('attention: teamwork approval / human gates / rejected milestone', () => {
+test('attention: teamwork approval and rejected milestone', () => {
   const run = createTeamworkRun({ id: 't1', goal: 'g', sessionId: 's' });
   reduceTeamwork(run, { type: 'start' });
   reduceTeamwork(run, { type: 'draft_ready', promptDraft: '# spec', promptDraftHash: 'h1' });
@@ -47,19 +41,6 @@ test('attention: teamwork approval / human gates / rejected milestone', () => {
   assert.equal(a.reason, 'teamwork-draft-approval');
   assert.deepEqual(a.actions.map((x) => x.verb), ['approve']);
   assert.equal(a.params.promptDraftHash, 'h1');
-
-  // human gate
-  const g = createTeamworkRun({ id: 't2', goal: 'g', sessionId: 's', policy: { reviewGate: 'human' } });
-  reduceTeamwork(g, { type: 'start', skipInterview: true });
-  reduceTeamwork(g, { type: 'orchestrator_started', childId: 'o' });
-  reduceTeamwork(g, { type: 'plan', milestones: [{ id: 'm1', title: 'a', ownedFiles: ['a'] }] });
-  reduceTeamwork(g, { type: 'milestone_started', id: 'm1' });
-  reduceTeamwork(g, { type: 'milestone_review', id: 'm1' });
-  reduceTeamwork(g, { type: 'gate_result', id: 'm1', gates: [{ role: 'reviewer', verdict: 'pass' }] });
-  reduceTeamwork(g, { type: 'milestone_human_gate', id: 'm1' });
-  a = attentionOf(g);
-  assert.equal(a.reason, 'teamwork-milestone-gate');
-  assert.deepEqual(a.actions.map((x) => x.verb), ['continue', 'abort']);
 
   // repairs exhausted -> rejected milestone in orchestrating
   const r = createTeamworkRun({ id: 't3', goal: 'g', sessionId: 's', policy: { maxMilestoneRepairs: 0 } });
@@ -105,47 +86,6 @@ test('kernel: milestone_retry re-plans a worker_failed milestone and reopens a r
   assert.equal(JSON.stringify(s), before);
 });
 
-test('kernel: protected_blocked + protected_recheck_ok are folded and replayable', () => {
-  const dir = tmp();
-  const project = tmp();
-  fs.mkdirSync(path.join(project, 'tests'), { recursive: true });
-  fs.writeFileSync(path.join(project, 'tests', 'a.test.js'), 'test("a", () => {});');
-  const o = new Orchestrator({ stateDir: dir });
-  const run = o.startTeamwork({ goal: 'g', sessionId: 'sess' });
-  o.transition(run.id, { type: 'start', skipInterview: true });
-  o.transition(run.id, { type: 'approve', promptDraft: '# spec', projectRoot: project });
-  o.transition(run.id, { type: 'orchestrator_started', childId: 'o1' });
-  o.transition(run.id, { type: 'plan', milestones: [{ id: 'm1', title: 'a', ownedFiles: ['a.js'] }] });
-  o.transition(run.id, { type: 'milestone_started', id: 'm1' });
-  o.transition(run.id, { type: 'milestone_review', id: 'm1' });
-  fs.writeFileSync(path.join(project, 'tests', 'a.test.js'), 'test("a", () => { expect(1).toBe(1); });');
-  o.transition(run.id, { type: 'gate_result', id: 'm1', gates: [{ role: 'reviewer', verdict: 'pass', evidence: [{ cmd: 't', exitCode: 0 }] }] });
-  let st = o.get(run.id);
-  assert.equal(st.state, 'awaiting_human');
-  assert.equal(st.humanReason, 'protected_tests_changed');
-  assert.equal(st.protectedOk, false);
-  assert.equal(st.protectedFailure.milestoneId, 'm1');
-  assert.equal(st.milestones[0].state, 'rejected');
-  assert.equal(attentionOf(st).reason, 'teamwork-protected-tests-changed');
-  // replay yields the same waiting state
-  const o2 = new Orchestrator({ stateDir: dir });
-  o2.recoverAll();
-  st = o2.get(run.id);
-  assert.equal(st.state, 'awaiting_human');
-  assert.equal(st.humanReason, 'protected_tests_changed');
-  assert.equal(st.protectedFailure.milestoneId, 'm1');
-  assert.equal(st.milestones[0].state, 'rejected');
-  // restore the file then recheck
-  fs.writeFileSync(path.join(project, 'tests', 'a.test.js'), 'test("a", () => {});');
-  o2.transition(run.id, { type: 'protected_recheck_ok' });
-  st = o2.get(run.id);
-  assert.equal(st.state, 'orchestrating');
-  assert.equal(st.protectedOk, true);
-  assert.equal(st.protectedFailure, undefined);
-  assert.equal(st.milestones[0].state, 'approved');
-  assert.equal(attentionOf(st), null);
-});
-
 test('kernel: solo_done completes a direct answer; boostNextAction solo needs lead', () => {
   const b = createBoostRun({ id: 'b1', task: 't', sessionId: 's' });
   reduceBoost(b, { type: 'route', route: 'solo' });
@@ -168,7 +108,7 @@ test('run view: derives attention (live=false disables actions), progress, timel
     { type: 'tool_result', seq: 1, time: 2, cmd: 'x', exitCode: 0, stdout: 'y' },
     { type: 'plan', seq: 2, time: 3, milestones: [{ id: 'm1' }] },
     { type: 'gate_result', seq: 3, time: 4, id: 'm1', gates: [{ role: 'teamwork_reviewer', verdict: 'pass' }] },
-    { type: 'protected_snapshot', seq: 4, time: 5, files: {} },
+    { type: 'unknown_event', seq: 4, time: 5 },
   ];
 
   let view = buildRunView(s, journal, { live: true });

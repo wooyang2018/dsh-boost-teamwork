@@ -12,8 +12,7 @@ const ROLE_ALIAS = {
   teamwork_explorer: 'explorer',
   teamwork_reviewer: 'reviewer',
   teamwork_challenger: 'challenger',
-  teamwork_auditor: 'auditor',
-  teamwork_victory_auditor: 'victory-auditor',
+  teamwork_test_writer: 'test-writer',
 };
 const PHASE_ALIAS = { plan: 'plan', implement: 'impl', repair: 'repair', handoff: 'handoff', 'plan-successor': 'succ' };
 

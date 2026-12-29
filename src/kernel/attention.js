@@ -33,12 +33,6 @@ export function teamworkAttention(s) {
   }
   if (s.state === 'awaiting_human') {
     switch (s.humanReason) {
-      case 'milestone_gate':
-        return {
-          reason: 'teamwork-milestone-gate',
-          params: { milestoneId: s.awaitingMilestone || '' },
-          actions: [{ verb: 'continue', tone: 'primary' }, abort],
-        };
       case 'worker_failed': {
         const m = s.milestones?.find((x) => x.id === s.currentMilestone)
           || s.milestones?.find((x) => x.state === 'active');
@@ -48,21 +42,6 @@ export function teamworkAttention(s) {
           actions: [{ verb: 'retryMilestone', tone: 'primary' }, abort],
         };
       }
-      case 'protected_tests_changed':
-        return {
-          reason: 'teamwork-protected-tests-changed',
-          params: {
-            milestoneId: s.protectedFailure?.milestoneId || '',
-            violations: Array.isArray(s.protectedViolations) ? s.protectedViolations.length : 0,
-          },
-          actions: [{ verb: 'recheckProtected', tone: 'primary' }, abort],
-        };
-      case 'final_audit_budget_exhausted':
-        return {
-          reason: 'teamwork-final-audit-budget-exhausted',
-          params: { audits: (s.finalAudits || []).length },
-          actions: [{ verb: 'continue', tone: 'primary' }, { verb: 'accept', tone: 'default' }, abort],
-        };
       default:
         return {
           reason: 'teamwork-awaiting-human',
@@ -81,13 +60,6 @@ export function teamworkAttention(s) {
       };
     }
     return null;
-  }
-  if (s.state === 'rejected') {
-    return {
-      reason: 'teamwork-victory-rejected',
-      params: { audits: (s.finalAudits || []).length },
-      actions: [{ verb: 'continue', tone: 'primary' }, abort],
-    };
   }
   return null;
 }

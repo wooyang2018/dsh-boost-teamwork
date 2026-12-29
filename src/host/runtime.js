@@ -3,7 +3,6 @@
 import { createHash } from 'node:crypto';
 import { attentionOf } from '../kernel/attention.js';
 import { boostNextAction } from '../kernel/boost.mjs';
-import { verifyProtected } from '../kernel/contract.js';
 import { createTeamworkWorktree } from './worktree.js';
 import { buildRunView, buildRunViews } from './run-view.js';
 import { activationName } from './naming.js';
@@ -67,13 +66,11 @@ export class RunRuntime {
       state: run.state,
       humanReason: run.humanReason || null,
       promptDraftHash: run.promptDraftHash || null,
-      protectedOk: run.protectedOk,
-      ms: (run.milestones || []).map((m) => [m.id, m.state, m.workerAttempts, m.humanApproved === true]),
+      ms: (run.milestones || []).map((m) => [m.id, m.state, m.workerAttempts]),
       act: run.activations,
       round: run.round,
       imp: run.improvements,
       route: run.route,
-      fa: (run.finalAudits || []).length,
       wt: run.worktree?.path || null,
       at: (run.attempts || []).length,
     });
@@ -178,13 +175,6 @@ export class RunRuntime {
       } else if (verb === 'retryMilestone') {
         if (run.mode !== 'teamwork') return { ok: false, code: 'invalid-state', message: 'retryMilestone is only valid for Teamwork' };
         this.engine.transition(run.id, { type: 'milestone_retry' });
-      } else if (verb === 'recheckProtected') {
-        if (run.mode !== 'teamwork') return { ok: false, code: 'invalid-state', message: 'recheckProtected is only valid for Teamwork' };
-        const check = verifyProtected(run.protectedRoot, { files: run.protectedFiles });
-        if (!check.ok) {
-          return { ok: false, code: 'protected-violation', message: 'protected test/config files are still modified', violations: check.violations };
-        }
-        this.engine.transition(run.id, { type: 'protected_recheck_ok' });
       } else {
         return { ok: false, code: 'invalid-state', message: `unknown action ${verb}` };
       }
@@ -299,7 +289,7 @@ export class RunRuntime {
         continue;
       }
       // Teamwork
-      if (['requested', 'interviewing', 'awaiting_approval', 'rejected'].includes(s.state)) return;
+      if (['requested', 'interviewing', 'awaiting_approval'].includes(s.state)) return;
       const agent = this.agentFor(s);
       if (!agent) return;
       if (s.state === 'approved' && !s.worktree?.path) {
@@ -320,7 +310,7 @@ export class RunRuntime {
         const att2 = attentionOf(s2);
         if (att2) { if (att2.reason !== 'teamwork-draft-approval') await this.presentAttention(runId, att2); return; }
         if (TERMINAL.has(s2.state)) {
-          if (s2.state === 'completed') await this.summarize(runId, `teamwork-completed:${(s2.finalAudits || []).length}`, 'The team run completed: all milestones passed and the final audit confirmed completion.');
+          if (s2.state === 'completed') await this.summarize(runId, `teamwork-completed:${this.seq(runId)}`, 'The team run completed: all milestones passed their gates (Gate 1 build/test + Gate 2 review/challenge).');
           return;
         }
         if (res.kind === 'plan_errors') return;
@@ -340,8 +330,6 @@ export class RunRuntime {
             ? `Milestone ${res.milestone} passed its gates (${verdictText}).`
             : `Milestone ${res.milestone} did not pass its gates (${verdictText}) and is entering repair.`;
           await this.summarize(runId, `milestone:${res.milestone}:${res.state}:${this.seq(runId)}`, text);
-        } else if (res.kind === 'final_audit') {
-          if (s2.state === 'completed') await this.summarize(runId, `final:${(s2.finalAudits || []).length}`, 'The final audit passed: the run is complete.');
         }
         continue;
       }
@@ -362,10 +350,9 @@ export class RunRuntime {
     const i = (info && typeof info === 'object') ? info : {};
     if (run.mode === 'teamwork') {
       if (!run.worktree?.path) return { activationId: undefined, status: 'error', summary: 'teamwork requires a Git worktree; none exists for this run' };
-      const key = role === 'teamwork_victory_auditor' ? 'victoryAuditor'
-        : role === 'teamwork_reviewer' ? 'reviewer'
+      const key = role === 'teamwork_reviewer' ? 'reviewer'
         : role === 'teamwork_challenger' ? 'challenger'
-        : role === 'teamwork_auditor' ? 'auditor'
+        : role === 'teamwork_test_writer' ? 'testWriter'
         : role === 'teamwork_worker' ? 'worker'
         : role === 'teamwork_orchestrator' ? 'orchestrator'
         : role === 'teamwork_explorer' ? 'explorer' : role;
@@ -422,21 +409,10 @@ export class RunRuntime {
     if (run.mode === 'teamwork') {
       if (run.humanReason) facts.humanReason = run.humanReason;
       facts.milestones = (run.milestones || []).map((m) => ({ id: m.id, title: m.title, state: m.state, attempts: m.workerAttempts }));
-      if (att.reason === 'teamwork-milestone-gate') {
-        const m = (run.milestones || []).find((x) => x.id === run.awaitingMilestone);
-        const last = m?.gates?.slice(-1)[0]?.gates || [];
-        facts.milestone = m ? { id: m.id, title: m.title, attempts: m.workerAttempts } : null;
-        facts.gates = last.map((g) => ({ role: g.role, verdict: g.verdict, findings: (g.findings || []).slice(0, 3).map((f) => ({ severity: f.severity, message: String(f.message || '').slice(0, 160) })) }));
-      }
       if (att.reason === 'teamwork-milestone-rejected') {
         const m = (run.milestones || []).find((x) => x.id === att.params?.milestoneId);
         facts.milestone = m ? { id: m.id, title: m.title, attempts: m.workerAttempts } : null;
       }
-      if (att.reason === 'teamwork-victory-rejected') {
-        const a = (run.finalAudits || []).slice(-1)[0];
-        facts.lastAudit = a ? { verdict: a.verdict, summary: String(a.summary || '').slice(0, 300) } : null;
-      }
-      if (att.reason === 'teamwork-protected-tests-changed') facts.violations = (run.protectedViolations || []).slice(0, 5);
     } else {
       facts.boost = { route: run.route, round: run.round, improvements: run.improvements, humanReason: run.humanReason };
     }

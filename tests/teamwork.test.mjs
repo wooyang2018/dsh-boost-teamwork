@@ -47,7 +47,7 @@ test('teamwork: milestone gated by deps; all gate pass required', () => {
   assert.equal(s.milestones[0].state, 'in_review');
   // mixed gate result: one fail -> needs_revision
   reduceTeamwork(s, { type: 'gate_result', id: 'm1', gates: [
-    { role: 'reviewer', verdict: 'pass' }, { role: 'challenger', verdict: 'pass' }, { role: 'auditor', verdict: 'revise' },
+    { role: 'test_writer', verdict: 'pass' }, { role: 'reviewer', verdict: 'pass' }, { role: 'challenger', verdict: 'revise' },
   ] });
   assert.equal(s.milestones[0].state, 'needs_revision');
   reduceTeamwork(s, { type: 'milestone_repair_started', id: 'm1' });
@@ -56,7 +56,7 @@ test('teamwork: milestone gated by deps; all gate pass required', () => {
   assert.equal(s.milestones[0].state, 'active');
   reduceTeamwork(s, { type: 'milestone_review', id: 'm1' });
   reduceTeamwork(s, { type: 'gate_result', id: 'm1', gates: [
-    { role: 'reviewer', verdict: 'pass' }, { role: 'challenger', verdict: 'pass' }, { role: 'auditor', verdict: 'pass' },
+    { role: 'test_writer', verdict: 'pass' }, { role: 'reviewer', verdict: 'pass' }, { role: 'challenger', verdict: 'pass' },
   ] });
   assert.equal(s.milestones[0].state, 'approved');
 });
@@ -95,12 +95,12 @@ test('teamwork: successor starts fresh generation at spawn threshold', () => {
   reduceTeamwork(s, { type: 'gate_result', id: 'm1', gates: [{ role: 'reviewer', verdict: 'revise' }] });
   reduceTeamwork(s, { type: 'milestone_repair_started', id: 'm1' });
   reduceTeamwork(s, { type: 'milestone_review', id: 'm1' });
-  reduceTeamwork(s, { type: 'gate_result', id: 'm1', gates: [{ role: 'reviewer', verdict: 'pass' }, { role: 'challenger', verdict: 'pass' }, { role: 'auditor', verdict: 'pass' }] });
+  reduceTeamwork(s, { type: 'gate_result', id: 'm1', gates: [{ role: 'test_writer', verdict: 'pass' }, { role: 'challenger', verdict: 'pass' }, { role: 'reviewer', verdict: 'pass' }] });
   assert.equal(s.milestones[0].state, 'approved');
   // m2 needs its own start first; successor condition only checked by driver when all approved (nextAction)
   reduceTeamwork(s, { type: 'milestone_started', id: 'm2' });
   reduceTeamwork(s, { type: 'milestone_review', id: 'm2' });
-  reduceTeamwork(s, { type: 'gate_result', id: 'm2', gates: [{ role: 'reviewer', verdict: 'pass' }, { role: 'challenger', verdict: 'pass' }, { role: 'auditor', verdict: 'pass' }] });
+  reduceTeamwork(s, { type: 'gate_result', id: 'm2', gates: [{ role: 'test_writer', verdict: 'pass' }, { role: 'challenger', verdict: 'pass' }, { role: 'reviewer', verdict: 'pass' }] });
   const genBefore = s.generation;
   const action = teamworkNextAction(s);
   const after = reduceTeamwork(s, { type: 'successor_started', childId: 'orc-2' });
@@ -108,21 +108,52 @@ test('teamwork: successor starts fresh generation at spawn threshold', () => {
   assert.equal(after.spawnCount, 0);
 });
 
-test('teamwork: victory audit rejected then budget exhausted -> human gate', () => {
-  const s = createTeamworkRun({ id: 't5', goal: 'g', sessionId: 's', policy: { maxFinalAudits: 2 } });
+test('teamwork: all milestones approved -> finalize -> completed (no separate victory auditor)', () => {
+  const s = createTeamworkRun({ id: 't5', goal: 'g', sessionId: 's' });
   approveAndPlan(s);
+  reduceTeamwork(s, { type: 'milestone_started', id: 'm1' });
+  reduceTeamwork(s, { type: 'milestone_review', id: 'm1' });
+  reduceTeamwork(s, { type: 'gate_result', id: 'm1', gates: [{ role: 'test_writer', verdict: 'pass' }, { role: 'reviewer', verdict: 'pass' }, { role: 'challenger', verdict: 'pass' }] });
+  assert.equal(teamworkNextAction(s).kind, 'activate');
+  reduceTeamwork(s, { type: 'milestone_started', id: 'm2' });
+  reduceTeamwork(s, { type: 'milestone_review', id: 'm2' });
+  reduceTeamwork(s, { type: 'gate_result', id: 'm2', gates: [{ role: 'test_writer', verdict: 'pass' }, { role: 'reviewer', verdict: 'pass' }, { role: 'challenger', verdict: 'pass' }] });
+  assert.equal(teamworkNextAction(s).kind, 'finalize');
+  reduceTeamwork(s, { type: 'finalize' });
+  assert.equal(s.state, 'completed');
+});
+
+test('teamwork: retired events (amend, milestone gate, protected tests, victory audit) are ignored', () => {
+  const s = createTeamworkRun({ id: 't7', goal: 'g', sessionId: 's' });
+  approveAndPlan(s);
+  const before = { state: s.state, draft: s.promptDraft, hash: s.promptDraftHash };
+  for (const ev of [
+    { type: 'amend', reason: 'x', promptDraft: '# new' },
+    { type: 'milestone_human_gate', id: 'm1' },
+    { type: 'milestone_human_approved' },
+    { type: 'protected_blocked', milestoneId: 'm1', violations: [] },
+    { type: 'protected_recheck_ok' },
+    { type: 'final_audit', audit: { verdict: 'fail' } },
+    { type: 'resume_after_rejection' },
+  ]) reduceTeamwork(s, ev);
+  assert.equal(s.state, before.state);
+  assert.equal(s.promptDraft, before.draft);
+  assert.equal(s.promptDraftHash, before.hash);
+  assert.equal(s.protectedOk, undefined);
+  assert.equal(s.finalAudits, undefined);
+});
+
+test('teamwork: finalize is ignored while milestones are not all approved', () => {
+  const s = createTeamworkRun({ id: 't8', goal: 'g', sessionId: 's' });
+  approveAndPlan(s);
+  reduceTeamwork(s, { type: 'finalize' });
+  assert.equal(s.state, 'orchestrating');
   for (const id of ['m1', 'm2']) {
     reduceTeamwork(s, { type: 'milestone_started', id });
     reduceTeamwork(s, { type: 'milestone_review', id });
-    reduceTeamwork(s, { type: 'gate_result', id, gates: [{ role: 'reviewer', verdict: 'pass' }, { role: 'challenger', verdict: 'pass' }, { role: 'auditor', verdict: 'pass' }] });
+    reduceTeamwork(s, { type: 'gate_result', id, gates: [{ role: 'test_writer', verdict: 'pass' }, { role: 'reviewer', verdict: 'pass' }, { role: 'challenger', verdict: 'pass' }] });
   }
-  assert.equal(teamworkNextAction(s).role, 'teamwork_victory_auditor');
-  reduceTeamwork(s, { type: 'final_audit', audit: { verdict: 'fail', findings: [{ severity: 'critical' }] } });
-  assert.equal(s.state, 'rejected');
-  reduceTeamwork(s, { type: 'resume_after_rejection' });
-  reduceTeamwork(s, { type: 'final_audit', audit: { verdict: 'fail' } });
-  assert.equal(s.state, 'awaiting_human');
-  assert.equal(s.humanReason, 'final_audit_budget_exhausted');
+  assert.equal(teamworkNextAction(s).kind, 'finalize');
 });
 
 test('teamwork: cancel from any state', () => {

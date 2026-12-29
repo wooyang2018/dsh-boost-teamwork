@@ -7,7 +7,7 @@ import { BOOST, TEAMWORK } from '../prompts/roles.js';
 const PROMPTS = { ...BOOST, ...TEAMWORK };
 
 /** Roles that must never write repository source files. */
-export const READ_ONLY_ROLES = new Set(['teamwork_explorer', 'teamwork_reviewer', 'teamwork_challenger', 'teamwork_auditor', 'teamwork_victory_auditor', 'boost_falsifier_worker']);
+export const READ_ONLY_ROLES = new Set(['teamwork_explorer', 'teamwork_reviewer', 'teamwork_challenger', 'teamwork_test_writer', 'boost_falsifier_worker']);
 
 /** Tools denied to read-only children: file edits, shell execution and sub-delegation. */
 export const READ_ONLY_DENY_TOOLS = new Set([
@@ -18,7 +18,7 @@ export const READ_ONLY_DENY_TOOLS = new Set([
 ]);
 
 /** Short aliases produced by activationName for read-only roles. */
-export const READ_ONLY_ALIASES = new Set(['falsifier', 'explorer', 'reviewer', 'challenger', 'auditor', 'victory-auditor']);
+export const READ_ONLY_ALIASES = new Set(['falsifier', 'explorer', 'reviewer', 'challenger', 'test-writer']);
 
 /** Role-name prefix -> read-only. Matches `<role>-<runId>-...` and `<alias>-<nonce>-<tag>`. */
 export function isReadOnlyDispatch(name) {

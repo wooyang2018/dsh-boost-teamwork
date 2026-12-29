@@ -40,7 +40,6 @@ function makeHost() {
       const label = options.label;
       let text = 'done';
       if (label === 'teamwork_orchestrator') text = JSON.stringify({ milestones: [{ id: 'm1', title: 'core', ownedFiles: ['core.js'], dependsOn: [] }] });
-      else if (label === 'teamwork_victory_auditor') text = JSON.stringify({ verdict: 'pass', evidence: [{ cmd: 'node --test', exitCode: 0 }] });
       else if (label === 'teamwork_worker') text = 'done';
       else if (label && label.startsWith('teamwork_')) text = JSON.stringify({ verdict: 'pass', evidence: [{ cmd: 'node --test', exitCode: 0 }] });
       return { childId: `child-${label}-${Math.random().toString(36).slice(2, 8)}`, name: options.name, result: Promise.resolve({ stopReason: 'completed', output: [{ type: 'text', text }] }), dispose: async () => {} };
@@ -127,7 +126,8 @@ test('host: registers only the four permitted model tools; exposes user-only act
     assert.ok(kind, 'action card kind registered');
     assert.equal(kind.details.safeParse({ runId: 'r', decision: 'human-gate' }).success, true);
     assert.equal(kind.details.safeParse({ runId: 'r', decision: 'bogus' }).success, false);
-    for (const verb of ['approve', 'continue', 'accept', 'abort', 'retryMilestone', 'recheckProtected']) assert.ok(kind.verbs[verb], verb);
+    for (const verb of ['approve', 'continue', 'accept', 'abort', 'retryMilestone']) assert.ok(kind.verbs[verb], verb);
+    assert.equal(kind.verbs.recheckProtected, undefined);
     // routes registered
     for (const p of ['/api/boost-teamwork/state', '/api/boost-teamwork/events', '/api/boost-teamwork/actions']) assert.ok(host.routes.find((r) => r.path === p), p);
   } finally { host.cleanup(); }
@@ -184,7 +184,8 @@ test('host: Teamwork draft tool returns hash; user action card approves -> AutoR
     const done = await waitState(host, runId, (r) => r.state === 'completed');
     assert.equal(done.attention, null);
     assert.equal(done.teamwork.milestones[0].state, 'approved');
-    assert.ok(done.timeline.some((e) => e.type === 'final_audit'));
+    assert.ok(done.timeline.some((e) => e.type === 'gate_result'));
+    assert.match(done.timeline.find((e) => e.type === 'gate_result').params.verdicts, /teamwork_test_writer:pass/);
     assert.ok(done.teamwork.worktree?.path);
 
     // the HTTP action route is also the same user-decision service (new run, panel/bar path without hash)

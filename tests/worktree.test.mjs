@@ -70,7 +70,7 @@ test('worktree: branch name is derived from the run id', () => {
   assert.equal(teamworkBranchName('teamwork-bad id'), 'teamwork/bad-id');
 });
 
-test('engine: worktree recorded at approve, protected files snapshotted from the worktree, survives recovery', () => {
+test('engine: worktree recorded at approve and survives recovery', () => {
   const dir = tmpDir();
   const o = new Orchestrator({ stateDir: dir });
   const run = o.startTeamwork({ goal: 'g', sessionId: 'sess' });
@@ -80,39 +80,29 @@ test('engine: worktree recorded at approve, protected files snapshotted from the
   // not allowed before approval
   o.transition(run.id, { type: 'worktree_ready', worktree: { path: tmpDir(), branch: 'x' } });
   assert.equal(o.get(run.id).worktree, null);
-  // fake worktree checkout with a protected test file
+  // fake worktree checkout
   const wtRoot = tmpDir();
-  fs.mkdirSync(path.join(wtRoot, 'tests'));
-  fs.writeFileSync(path.join(wtRoot, 'tests', 'a.test.js'), 'assert(true)', 'utf8');
   const wt = { path: wtRoot, branch: 'teamwork/abc', baseCommit: 'deadbeef', repositoryRoot: wtRoot };
   o.transition(run.id, { type: 'approve', promptDraft: '# spec', worktree: wt });
   const s = o.get(run.id);
   assert.equal(s.worktree.branch, 'teamwork/abc');
-  assert.equal(s.protectedRoot, wtRoot);
-  assert.ok('tests/a.test.js' in s.protectedFiles);
   assert.equal(o.status(run.id).detail.worktree.path, wtRoot);
   // restart recovery replays the worktree from the journal
   const o2 = new Orchestrator({ stateDir: dir });
   o2.recoverAll();
   const r = o2.get(run.id);
   assert.equal(r.worktree.path, wtRoot);
-  assert.equal(r.protectedRoot, wtRoot);
-  assert.ok('tests/a.test.js' in r.protectedFiles);
   assert.equal(o2.journals.get(run.id).verify(), true);
 });
 
-test('engine: worktree_ready after [skip-interview] approval records worktree and snapshot once', () => {
+test('engine: worktree_ready after [skip-interview] approval records the worktree', () => {
   const dir = tmpDir();
   const o = new Orchestrator({ stateDir: dir });
   const run = o.startTeamwork({ goal: 'g', sessionId: 'sess', skipInterview: true });
   o.transition(run.id, { type: 'start', skipInterview: true });
   assert.equal(o.get(run.id).state, 'approved');
   const wtRoot = tmpDir();
-  fs.mkdirSync(path.join(wtRoot, 'tests'));
-  fs.writeFileSync(path.join(wtRoot, 'tests', 'b.test.js'), 'x', 'utf8');
   o.transition(run.id, { type: 'worktree_ready', worktree: { path: wtRoot, branch: 'teamwork/skip' } });
   const s = o.get(run.id);
   assert.equal(s.worktree.branch, 'teamwork/skip');
-  assert.equal(s.protectedRoot, wtRoot);
-  assert.ok('tests/b.test.js' in s.protectedFiles);
 });

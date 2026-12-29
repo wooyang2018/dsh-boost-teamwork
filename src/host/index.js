@@ -200,9 +200,7 @@ export function apply(ctx, config = {}) {
     maxActivations: config.maxActivations ?? 12,
     maxMilestoneRepairs: config.maxMilestoneRepairs ?? 2,
     maxMilestonesPerRun: config.maxMilestonesPerRun ?? 12,
-    maxFinalAudits: config.maxFinalAudits ?? 2,
     successionAfterSpawns: config.successionAfterSpawns ?? 32,
-    reviewGate: config.reviewGate ?? 'auto',
     artifactMode: config.artifactMode ?? 'full',
     ...overrides,
   });
@@ -215,8 +213,7 @@ export function apply(ctx, config = {}) {
       action: CARD_ACTION,
       details: cardDetailsSchema,
       verbs: {
-        approve: { writes: true }, continue: { writes: true }, accept: {}, abort: {},
-        retryMilestone: { writes: true }, recheckProtected: { writes: true },
+        approve: { writes: true }, continue: { writes: true }, accept: {}, abort: {}, retryMilestone: { writes: true },
       },
       statusGuidance: 'Boost/Teamwork decision cards: the recorded phase is the user action applied to the run. The user approves or decides; the model must not claim a decision the user did not make.',
       statusFields: ['runId', 'resultState'],

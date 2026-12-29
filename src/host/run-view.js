@@ -82,12 +82,11 @@ function progressOf(s) {
       const rejected = ms.find((m) => m.state === 'rejected');
       if (rejected) return { key: 'teamwork.milestone-rejected', params: { index: idxOf(rejected), total, title: shortTitle(rejected.title, 80), milestoneId: rejected.id } };
       const approvedCount = ms.filter((m) => m.state === 'approved').length;
-      if (approvedCount === total) return { key: 'teamwork.final-audit', params: { total } };
+      if (approvedCount === total) return { key: 'teamwork.completed', params: {} };
       return { key: 'teamwork.orchestrating', params: { approved: approvedCount, total } };
     }
     case 'awaiting_human': return { key: 'teamwork.awaiting', params: { reason: String(s.humanReason || '') } };
-    case 'rejected': return { key: 'teamwork.victory-rejected', params: { audits: (s.finalAudits || []).length } };
-    case 'completed': return { key: 'teamwork.completed', params: { audits: (s.finalAudits || []).length } };
+    case 'completed': return { key: 'teamwork.completed', params: {} };
     case 'aborted': return { key: 'teamwork.aborted', params: {} };
     default: return { key: 'teamwork.state', params: { state: String(s.state) } };
   }
@@ -96,9 +95,8 @@ function progressOf(s) {
 const TIMELINE_TYPES = new Set([
   'start', 'draft_ready', 'approve', 'worktree_ready', 'orchestrator_started', 'plan',
   'milestone_started', 'milestone_review', 'gate_result', 'milestone_repair_started',
-  'milestone_human_gate', 'milestone_human_approved', 'successor_started', 'final_audit',
-  'human_decision', 'human_resume', 'milestone_retry', 'protected_blocked',
-  'protected_recheck_ok', 'worker_failed', 'cancel', 'solo_done', 'route',
+  'successor_started', 'human_decision', 'human_resume', 'milestone_retry',
+  'worker_failed', 'cancel', 'solo_done', 'route',
   'round0_done', 'improve_done', 'lead_verify',
 ]);
 
@@ -110,28 +108,23 @@ function timelineParams(rec) {
     case 'plan': return { count: Array.isArray(rec.milestones) ? rec.milestones.length : 0 };
     case 'milestone_started':
     case 'milestone_repair_started':
-    case 'milestone_review':
-    case 'milestone_human_gate': return { id: rec.id || '' };
+    case 'milestone_review': return { id: rec.id || '' };
     case 'gate_result': {
       const gates = Array.isArray(rec.gates) ? rec.gates : [];
       return { id: rec.id || '', verdicts: gates.map((g) => `${g.role || g.kind || 'gate'}:${g.verdict || ''}`).join(' '), pass: gates.length > 0 && gates.every((g) => g.verdict === 'pass') };
     }
-    case 'final_audit': return { verdict: rec.audit?.verdict || '' };
     case 'human_decision':
     case 'human_resume': return { decision: rec.decision || '' };
-    case 'protected_blocked': return { milestoneId: rec.milestoneId || '', count: Array.isArray(rec.violations) ? rec.violations.length : 0 };
     case 'worker_failed': return { milestoneId: rec.milestone || rec.id || '' };
     case 'route': return { route: rec.route || '' };
     case 'round0_done':
     case 'improve_done': return { role: rec.role || '', status: rec.status || '' };
     case 'lead_verify': return { verdict: rec.verdict || '' };
     case 'milestone_retry':
-    case 'protected_recheck_ok':
     case 'cancel':
     case 'solo_done':
     case 'start':
     case 'draft_ready':
-    case 'milestone_human_approved':
     case 'successor_started':
     default: return {};
   }
@@ -193,11 +186,6 @@ export function buildRunView(state, journalEvents = [], { live = true } = {}) {
       maxActivations: state.policy?.maxActivationsPerRun ?? 40,
       maxMilestones: state.policy?.maxMilestonesPerRun ?? 12,
       maxMilestoneRepairs: state.policy?.maxMilestoneRepairs ?? 2,
-      maxFinalAudits: state.policy?.maxFinalAudits ?? 2,
-      reviewGate: state.policy?.reviewGate ?? 'auto',
-      lastVerdict: state.lastVerdict || null,
-      protectedOk: state.protectedOk !== false,
-      protectedViolations: Array.isArray(state.protectedViolations) ? state.protectedViolations : [],
       promptDraft: typeof state.promptDraft === 'string' ? state.promptDraft : null,
       promptDraftHash: state.promptDraftHash || null,
       humanReason: state.humanReason || null,
@@ -212,17 +200,10 @@ export function buildRunView(state, journalEvents = [], { live = true } = {}) {
         ownedFiles: Array.isArray(m.ownedFiles) ? m.ownedFiles : [],
         workerAttempts: m.workerAttempts || 0,
         gateRounds: m.gateRounds || 0,
-        humanApproved: m.humanApproved === true,
         gates: (Array.isArray(m.gates) ? m.gates : []).map((round) => ({
           round: round.round ?? 0,
           items: gateItems(round.gates),
         })),
-      })),
-      finalAudits: (state.finalAudits || []).map((a) => ({
-        verdict: a?.verdict || 'fail',
-        findings: finishings(a?.findings),
-        evidence: evidenceOf(a?.evidence),
-        summary: clip(a?.summary || '', 1000),
       })),
     };
   }
