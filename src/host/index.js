@@ -34,6 +34,25 @@ export function apply(ctx, config = {}) {
   const engine = new Orchestrator({ stateDir });
   const adapter = new HostAdapter(ctx, { provider: config.subagentProvider || 'spawn', roles: config.roles || {} });
   ctx.effect(() => () => engine.dispose());
+  // Authenticated read-only state route for the browser half (same-origin cookie session).
+  try {
+    ctx.effect(() => ctx.webServer.register({
+      kind: 'exact', path: '/api/boost-teamwork/state',
+      handler: (request, response) => {
+        if (request.method !== 'GET') { response.writeHead(405, { allow: 'GET' }); response.end(); return; }
+        const origin = request.headers.origin;
+        const host = request.headers.host;
+        if (origin && host) {
+          try { const o = new URL(origin); if (o.host !== host) { response.writeHead(403, { 'content-type': 'application/json' }); response.end(JSON.stringify({ error: 'untrusted origin' })); return; } } catch { response.writeHead(403); response.end(); return; }
+        }
+        const body = JSON.stringify({ version: VERSION, runs: engine.list().map((r) => engine.status(r.id)) });
+        response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        response.end(body);
+      },
+    }));
+  } catch (e) {
+    ctx.logger?.warn?.(`[boost-teamwork] state route not registered: ${e?.message || e}`);
+  }
   // Read-only hard guard: children dispatched for read-only roles never get write/exec/delegation tools.
   // The subagent catalog exposes the child's name; the role prefix identifies read-only dispatches.
   try {
