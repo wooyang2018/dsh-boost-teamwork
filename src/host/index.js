@@ -223,7 +223,7 @@ export function apply(ctx, config = {}) {
         });
         engine.transition(run.id, { type: 'start', skipInterview: flags.skipInterview });
         const wakeText = flags.skipInterview
-          ? `Teamwork run ${run.id} started with [skip-interview]. Goal: ${goal}\nCall bt_teamwork_status for the next action; the interview is skipped and approval is still required unless the host approved it.`
+          ? `Teamwork run ${run.id} started with [skip-interview]. Goal: ${goal}\nCall bt_status with run_id ${run.id} for the next action, then bt_run_action with action=drive to create the Git worktree and start the orchestrator. The interview is skipped; work starts only inside the run's worktree.`
           : `Teamwork run ${run.id} started. Goal: ${goal}\nFollow the Teamwork Sentinel protocol: conduct the scoping interview (9-step checklist) and write the prompt draft with bt_teamwork_draft; do not spawn any worker before explicit user approval.`;
         try {
           invocation.agent.followup(createUserMessage({ content: [{ type: 'text', text: wakeText }], source: { kind: 'user' } }));

@@ -31,9 +31,13 @@
 
 ## 本插件现状与建议
 
-- 当前 Teamwork 使用**复制工作副本**（`createProjectWorkspace`，位置 `E:\Workspace\Developing\teamwork_projects\<slug>` 或配置 `projectRoot`），不依赖 `ctx.worktrees`。
-- 若要引入原生 worktree 隔离（目标：并行 worker 各自独立分支、可合并）：
-  1. 在插件 `cordis.patch.yml` 中追加 `insert` 行挂载 `@deepseek-ai/dsh-experimental-worktree`（experimental，需用户确认）；
-  2. 给 worker 派发时传 `cwd` = worktree 路径，而不是调用 `worktrees.create(agent)`（后者会切换父会话目录）；
-  3. 合并/清理沿用 `worktrees` 的 `exit` / `cleanupOf`，或自行 `git merge`（受沙箱权限约束）。
-- 建议：**先不默认启用**，作为可选项在后续迭代实现；当前 `driveTeamwork` 不依赖它。
+- **现状（2026-12-29 更新）**：Teamwork 已改为**仅 Git worktree 隔离**（见
+  `docs/worktree-isolation.md`）：`src/host/worktree.js` 用 `git worktree add -b teamwork/<id>`
+  在 `<仓库父目录>/.teamwork-worktrees/<runId>` 创建独立分支与检出，审批或 `[skip-interview]`
+  首次 drive 时创建，所有 Teamwork 子代理以 worktree 路径为 `cwd` 运行，受保护测试快照也
+  以 worktree 为根。原“复制工作副本”方案（`createProjectWorkspace`）已删除，不再有降级路径。
+- 本插件不依赖 `ctx.worktrees`（DSH 实验包）：自建 `git worktree add` 不切换父会话目录，
+  在未挂载实验 bundle 的 profile（如 `bt-e2e`/`web`）中同样可用；代价是合并/清理需人工执行
+  （不自动合并、不自动删除 worktree 与分支）。
+- 实机验证：真实模型 `teamwork-00f53bc1` 在临时仓库上成功创建 worktree、orchestrator 在
+  worktree 内输出计划、worker 代码改动与门禁裁决均发生在 worktree 分支，源仓库保持干净。

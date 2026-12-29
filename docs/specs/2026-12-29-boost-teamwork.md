@@ -55,7 +55,7 @@ Teamwork：`requested → sentinel → interviewing(9 步) → awaiting_approval
 
 ## 6. 工作区与产物
 
-- Teamwork：项目副本位于 `E:\Workspace\Developing\teamwork_projects\<slug>`（与仓库同级，可配置）；`.agents/teamwork/` 产物总线：`ORIGINAL_REQUEST.md`、`BRIEFING.md`、`interviewer/prompt_draft.md`、`orchestrator/{dispatch.md,PROJECT.md,PROGRESS.md,handoff.md}`、`explorers/`、`workers/`、`gates/`、`auditor/{DISPATCH.md,BRIEFING.md,VICTORY_AUDIT_REPORT.md}`；加入工作副本 `.git/info/exclude`。
+- Teamwork：**仅 Git worktree**（2026-12-29 更新，原目录复制方案已删除）——审批或 `[skip-interview]` 首次 drive 时用 `git worktree add -b teamwork/<id>` 在 `<仓库父目录>/.teamwork-worktrees/<runId>` 创建独立分支/检出，所有 Teamwork 子代理以 worktree 路径为 `cwd`；非 Git/无提交/分支或目录已存在时明确失败，不回退。不自动合并或清理 worktree。`.agents/teamwork/` 产物总线（`ORIGINAL_REQUEST.md`、`BRIEFING.md`、`interviewer/prompt_draft.md`、`orchestrator/{dispatch.md,PROJECT.md,PROGRESS.md,handoff.md}`、`explorers/`、`workers/`、`gates/`、`auditor/{DISPATCH.md,BRIEFING.md,VICTORY_AUDIT_REPORT.md}`）位于 worktree 内，写入共享 `info/exclude` 而不改受控 `.gitignore`。
 - Boost：当前工作区，同一时刻单写者；用户要求并行时才用 DSH `worktrees`。
 - 继任者：`spawn_count >= 16` 且处于里程碑/门禁边界时交接（另可配 `maxMilestonesPerGen`）。
 

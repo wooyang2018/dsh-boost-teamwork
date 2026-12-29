@@ -41,23 +41,28 @@
 - 该 run 后续在测试脚本超时终止进程后恢复；改进轮第一次因“名称已被使用”失败（见第 3 节
   缺陷 3），修复前该 run 经人工门 `accept` 结束。
 
-### 2.3 coder 路由（boost-77e3809a，修复后）
+### 2.4 完整闭环完成（boost-129c30cd，2026-12-29）
 
-- 任务：实现 binary min-heap 优先队列模块 + 单元测试（`pq.mjs` / `pq.test.mjs`）。
-- 真实模型 triage 为 `coder`，lead 调用 `bt_run_action drive`；
-- 子代理真实创建 `pq.mjs`（`class MinHeap`：`push(value, priority)` / `pop()` / `peek()`）与
-  `tests/pq.test.mjs`（9 项测试通过）；
-- `round0_done` 记录 `status=completed`；lead 调用 `bt_boost_verify`（在 `improving` 状态下
-  被内核忽略，工具已反馈 ignored），随后改进轮子代理成功启动并运行到测试脚本超时；
-- 该 run 状态停留在 `improving`（等待改进轮完成），未进入最终 `verifying`。
+- 任务：`.tmp/e2e-ws` 中创建 `greet.mjs`（`greet(name)`）与 `tests/greet.test.mjs`（2 项测试），并运行
+  `node --test`。
+- 真实模型流程：`/boost` → `bt_boost_triage` 路由 `coder` → `bt_run_action drive` →
+  `boost_worker_l0` 完成（`round0_done status=completed`，2 项测试通过）→
+  `bt_run_action drive` 激活 `boost_improvement_worker`（约 90s 完成，`improve_done status=completed`，
+  run 进入 `verifying`）→ lead 调用 `bt_boost_verify`（pass，证据含文件与测试退出码）→
+  `state=completed`。
+- journal 证据（`~/.dsh/boost-teamwork/runs/boost-129c30cd/journal.jsonl`）：
+  `run_created → route → round0_done(completed) → improve_done(completed) → lead_verify(pass)`；
+  `state.json`：`state=completed, route=coder, round=1, improvements=1, activations=2`。
+- 过程中 lead 在 `improving` 阶段提前调用 `bt_boost_verify`：工具返回
+  `(ignored: … run is in improving) next=activate`，模型据此继续 drive，未误判完成——验证了
+  “被忽略转换反馈”修复在真实模型下起作用。
 
-### 2.4 尚未在真实模型下跑完的部分
+### 2.5 尚未在真实模型下跑完的部分
 
-- Boost 改进轮（`boost_improvement_worker`）的完整完成 → `improve_done` → `verifying` →
-  lead `bt_boost_verify` → `completed`。真实模型下该轮耗时超过当前脚本超时窗口（单轮可达数
-  分钟），需要更长等待或后台驱动机制，未观察到功能层面的失败。
-- Teamwork 的完整真实模型流程（访谈 → 草案 → 人工审批 → orchestrator 计划 → worker → 门禁
-  → 终局审计）。合成适配器的全流程测试仍为当前主要覆盖。
+- Teamwork 的完整真实模型流程到 `completed`（访谈 → 草案 → 人工审批 → orchestrator 计划 →
+  worker → 门禁 → 终局审计）：目前跑到 orchestrator 计划、worker 实现与三道路径门禁（详见
+  `docs/worktree-isolation.md` 中的 `teamwork-00f53bc1` 实测），未继续到最终审计与完成。
+  合成适配器的全流程测试仍为当前主要覆盖。
 
 ## 3. 真实 E2E 发现并修复的缺陷
 
@@ -75,7 +80,7 @@
 
 3. **重试/恢复时子代理名称重复**（`src/host/index.js`）
    DSH 拒绝同一父代理下已被使用过的子代理名（`agent name "improver-…" is already used`）。
-   修复：每次激活的名称带 6 位随机短后缀；单元测试断言唯一性与长度上限。
+   修复：每次激活的名称带唯一后缀（时间 + 进程内单调计数 + 随机盐）；单元测试断言唯一性与长度上限。
    同时把 `isReadOnlyDispatch` 的别名识别更新为新命名格式，避免只读兜底守卫因改名失效。
 
 4. **工具静默接受被忽略的状态转换**（`src/host/index.js`）
@@ -96,7 +101,7 @@
 - **被忽略的事件仍会写入 journal**：`Orchestrator.transition` 先 append 再 reduce，
   no-op 事件会留在 JSONL（恢复时被同样忽略，状态一致）；如需要审计严格性可考虑先校验
   再 append。
-- **真实模型延迟**：`deepseek-v4.1-flash` 下 worker 单轮约 1–2 分钟，改进轮更长；
-  真实 E2E 脚本应使用充足的等待窗口或后台轮询驱动。
+- **真实模型延迟**：`deepseek-v4.1-flash` 下 worker 单轮约 1 分钟，改进轮约 90 秒；驱动脚本需
+  实时轮询、给足等待窗口（本次闭环总耗时约 3 分钟）。
 - `bt-e2e` profile 仍保留在 `~/.dsh/profiles/bt-e2e`（仅供复现 E2E，可随时删除）；
   `.tmp/` 下脚本、工作区与日志均被 gitignore，不入库。
