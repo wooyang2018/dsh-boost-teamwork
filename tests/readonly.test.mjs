@@ -13,6 +13,19 @@ test('read-only dispatch detection by role prefix', () => {
   assert.equal(isReadOnlyDispatch(undefined), false);
 });
 
+test('read-only dispatch detection by activation-name alias', () => {
+  assert.equal(isReadOnlyDispatch('reviewer-abc123-audit'), true);
+  assert.equal(isReadOnlyDispatch('challenger-abc123-audit'), true);
+  assert.equal(isReadOnlyDispatch('auditor-abc123-audit'), true);
+  assert.equal(isReadOnlyDispatch('victory-auditor-abc123-step'), true);
+  assert.equal(isReadOnlyDispatch('explorer-abc123-impl'), true);
+  assert.equal(isReadOnlyDispatch('falsifier-abc123-2'), true);
+  assert.equal(isReadOnlyDispatch('orchestrator-abc123-plan'), false);
+  assert.equal(isReadOnlyDispatch('worker-abc123-impl'), false);
+  assert.equal(isReadOnlyDispatch('improver-abc123-1'), false);
+  assert.equal(isReadOnlyDispatch('investigator-abc123-1'), false);
+});
+
 test('read-only deny set covers write, exec and delegation tools', () => {
   for (const t of ['write', 'edit', 'apply_patch', 'pwsh', 'bash', 'subagent', 'subagent_fork', 'send_message', 'plugin_manager']) {
     assert.equal(READ_ONLY_DENY_TOOLS.has(t), true, t);

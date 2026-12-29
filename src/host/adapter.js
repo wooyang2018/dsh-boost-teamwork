@@ -17,12 +17,17 @@ export const READ_ONLY_DENY_TOOLS = new Set([
   'write_file', 'edit_file', 'replace_in_file', 'delete_file',
 ]);
 
-/** Role-name prefix -> read-only. Matches dispatches named `<role>-<runId>-...`. */
+/** Short aliases produced by activationName for read-only roles. */
+export const READ_ONLY_ALIASES = new Set(['falsifier', 'explorer', 'reviewer', 'challenger', 'auditor', 'victory-auditor']);
+
+/** Role-name prefix -> read-only. Matches `<role>-<runId>-...` and `<alias>-<nonce>-<tag>`. */
 export function isReadOnlyDispatch(name) {
   if (!name) return false;
   for (const role of READ_ONLY_ROLES) {
     if (name === role || name.startsWith(`${role}-`) || name.startsWith(`${role}:`)) return true;
   }
+  const alias = /^([a-z-]+)-[a-z0-9]{4,8}(?:-|$)/.exec(name);
+  if (alias && READ_ONLY_ALIASES.has(alias[1])) return true;
   return false;
 }
 
@@ -46,7 +51,7 @@ export class HostAdapter {
    * Returns { activationId, childId, status, summary, stopReason }.
    * The child runs with the prompt as its first user turn; it may resume later via sendMessage.
    */
-  async activate({ role, prompt, parent, name, cwd, agentOptions, maxDepth = 0, signal, onStarted }) {
+  async activate({ role, prompt, parent, name, cwd, agentOptions, maxDepth, signal, onStarted }) {
     const subagents = this.subagents();
     if (!subagents) return { activationId: undefined, status: 'error', summary: 'subagents service unavailable' };
     const provider = this.options.provider || 'spawn';
@@ -62,7 +67,11 @@ export class HostAdapter {
         prompt: [{ type: 'text', text }], parent,
         ...(cwd ? { cwd } : {}),
         ...(Object.keys(options).length ? { agentOptions: options } : {}),
-        maxDepth, signal: ac.signal,
+        // Leave the depth budget to the host runtime unless the caller asks for a
+        // specific cap: DSH treats maxDepth as an absolute cap (default 1) and a
+        // top-level activation is already depth 1, so passing 0 always fails.
+        ...(maxDepth !== undefined ? { maxDepth } : {}),
+        signal: ac.signal,
       });
       onStarted?.({ childId: activation.childId, name: activation.name, role });
       // Read-only enforcement on the child's own scoped context: remove write/exec/delegation tools.

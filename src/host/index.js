@@ -18,6 +18,47 @@ function textOf(blocks) {
   return (blocks || []).filter((b) => b && b.type === 'text').map((b) => b.text).join('\n');
 }
 
+// DSH child-agent names must be 1-32 chars of lower-case letters, digits and hyphens,
+// start with a letter, and never be "lead". Role ids and run ids do not satisfy that
+// (underscores, length, the teamwork- prefix), so map them onto a short stable alias.
+const ROLE_ALIAS = {
+  boost_worker_l0: 'worker',
+  boost_improvement_worker: 'improver',
+  boost_falsifier_worker: 'falsifier',
+  boost_investigator_worker: 'investigator',
+  teamwork_orchestrator: 'orchestrator',
+  teamwork_worker: 'worker',
+  teamwork_explorer: 'explorer',
+  teamwork_reviewer: 'reviewer',
+  teamwork_challenger: 'challenger',
+  teamwork_auditor: 'auditor',
+  teamwork_victory_auditor: 'victory-auditor',
+};
+const PHASE_ALIAS = { plan: 'plan', implement: 'impl', repair: 'repair', handoff: 'handoff', 'plan-successor': 'succ' };
+
+/** Short lowercase base36 nonce so a retried/resumed activation never reuses a name. */
+function freshNonce() {
+  return (Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 4)).toLowerCase();
+}
+
+/**
+ * Build a valid, unique DSH subagent name for one activation: <role-alias>-<nonce>-<tag>.
+ * DSH requires 1-32 chars of lower-case letters, digits and hyphens (starting with a
+ * letter, not "lead"), and rejects a name already used by a subagent of the same parent,
+ * so every call gets a fresh nonce.
+ */
+export function activationName(role, tag = '', nonce = freshNonce()) {
+  const alias = ROLE_ALIAS[role] || String(role).replace(/_/g, '-');
+  const tagShort = PHASE_ALIAS[tag] || String(tag).replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 6);
+  const n = String(nonce).replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 6) || freshNonce();
+  let name = [alias, n, tagShort].filter(Boolean).join('-');
+  name = name.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '');
+  if (!/^[a-z]/.test(name)) name = `bt-${name}`;
+  if (name === 'lead') name = 'bt-lead';
+  if (name.length > 32) name = name.slice(0, 32).replace(/-+$/g, '');
+  return name;
+}
+
 export function apply(ctx, config = {}) {
   const available = runtime.ready;
   for (const svc of OPTIONAL) {
@@ -191,8 +232,12 @@ export function apply(ctx, config = {}) {
     },
     output: textOut(),
     async execute(args, exec) {
+      const run = engine.get(String(args.run_id));
+      if (!run) return { text: `unknown run ${String(args.run_id)}` };
+      const prior = run.state;
       const st = engine.transition(String(args.run_id), { type: 'route', route: String(args.route), reasoning: String(args.reasoning || '') });
-      return { text: `route=${st.route} state=${st.state} next=${engine.status(st.id).next}` };
+      const ignored = prior !== 'requested' ? ` (ignored: run is already in state ${prior})` : '';
+      return { text: `route=${st.route} state=${st.state} next=${engine.status(st.id).next}${ignored}` };
     },
   }));
 
@@ -207,8 +252,13 @@ export function apply(ctx, config = {}) {
     },
     output: textOut(),
     async execute(args, exec) {
+      const run = engine.get(String(args.run_id));
+      if (!run) return { text: `unknown run ${String(args.run_id)}` };
+      const prior = run.state;
       const st = engine.transition(String(args.run_id), { type: 'lead_verify', verdict: String(args.verdict), summary: String(args.summary || ''), evidence: [{ summary: String(args.evidence || '') }] });
-      return { text: `state=${st.state} humanReason=${st.humanReason || '-'}` };
+      const ignored = prior !== 'verifying' ? ` (ignored: a verdict is only recorded in state verifying; run is in ${prior})` : '';
+      const next = engine.status(st.id).next;
+      return { text: `state=${st.state} humanReason=${st.humanReason || '-'}${ignored}${ignored ? ` next=${next}` : ''}` };
     },
   }));
 
@@ -240,7 +290,7 @@ export function apply(ctx, config = {}) {
                 : role === 'teamwork_explorer' ? 'explorer' : role;
               const prompt = adapter.promptFor(key) || `Role: ${role}`;
               const full = `${prompt}\n\n---\nGoal (verbatim):\n${s.goal}\n\nRun context:\n${JSON.stringify(ctxInfo)}`;
-              return adapter.activate({ role, prompt: full, parent: agent, name: `${role}-${s.id}-${ctxInfo.phase || 'step'}` });
+              return adapter.activate({ role, prompt: full, parent: agent, name: activationName(role, ctxInfo.phase || 'step') });
             },
           });
           return { text: JSON.stringify(r) };
@@ -251,16 +301,18 @@ export function apply(ctx, config = {}) {
           activate: async (s, role, round) => {
             const prompt = adapter.promptFor(role === 'boost_worker_l0' ? 'workerL0' : role === 'boost_improvement_worker' ? 'improvementWorker' : role === 'boost_investigator_worker' ? 'investigatorWorker' : role === 'boost_falsifier_worker' ? 'falsifierWorker' : 'workerL0') || '';
             const full = `${prompt}\n\n---\nOriginal task (verbatim):\n${s.task}\n\nPrevious round summary (prior_attempt, for improvement roles):\n${JSON.stringify(s.attempts.slice(-1)[0] || null)}`;
-            return adapter.activate({ role, prompt: full, parent: agent, name: `${role}-${s.id}-${round}` });
+            return adapter.activate({ role, prompt: full, parent: agent, name: activationName(role, String(round)) });
           },
         });
         return { text: JSON.stringify(r) };
       }
       // human decisions for both modes
+      const prior = st0.state;
       const event = st0.mode === 'boost' ? { type: args.action === 'continue' ? 'human_resume' : 'human_resume', decision: String(args.action) } : { type: 'human_decision', decision: String(args.action) };
       if (st0.mode === 'boost' && args.action === 'abort') event.type = 'human_resume';
       const st = engine.transition(id, event);
-      return { text: `state=${st.state}` };
+      const ignored = prior !== 'awaiting_human' ? ` (ignored: run is in state ${prior}, not awaiting_human)` : '';
+      return { text: `state=${st.state}${ignored}` };
     },
   }));
 
