@@ -4,7 +4,8 @@
 // loads in profiles that omit optional services.
 import { Orchestrator } from './engine.js';
 import { createUserMessage } from './message.js';
-import { HostAdapter } from './adapter.js';
+import { HostAdapter, READ_ONLY_DENY_TOOLS, isReadOnlyDispatch } from './adapter.js';
+import { snapshotProtected } from '../kernel/contract.js';
 
 export const name = 'boost-teamwork';
 export const inject = ['commands', 'tools', 'sessionProjections'];
@@ -33,6 +34,22 @@ export function apply(ctx, config = {}) {
   const engine = new Orchestrator({ stateDir });
   const adapter = new HostAdapter(ctx, { provider: config.subagentProvider || 'spawn', roles: config.roles || {} });
   ctx.effect(() => () => engine.dispose());
+  // Read-only hard guard: children dispatched for read-only roles never get write/exec/delegation tools.
+  // The subagent catalog exposes the child's name; the role prefix identifies read-only dispatches.
+  try {
+    ctx.effect(() => ctx.tools.guard((exec) => {
+      if (!READ_ONLY_DENY_TOOLS.has(exec.name) || !exec.agent) return undefined;
+      try {
+        const names = ctx.get('subagents')?.namesOf?.(exec.agent);
+        if (names && isReadOnlyDispatch(names.self)) {
+          return { reason: `read-only role ${names.self.split('/').pop()} cannot use ${exec.name}`, info: { code: 'BOOST_TEAMWORK_READ_ONLY', name: 'ReadOnlyRoleError' } };
+        }
+      } catch { /* namesOf needs a live tree; ignore */ }
+      return undefined;
+    }));
+  } catch (e) {
+    ctx.logger?.warn?.(`[boost-teamwork] read-only guard install failed: ${e?.message || e}`);
+  }
   // Restart recovery from journals (tampered journals are skipped, never replayed).
   const recovered = engine.recoverAll();
   ctx.logger?.info?.(`[boost-teamwork] v${VERSION} stateDir=${stateDir} recovered=${JSON.stringify(recovered)}`);
@@ -45,6 +62,8 @@ export function apply(ctx, config = {}) {
     maxMilestonesPerRun: config.maxMilestonesPerRun ?? 12,
     maxFinalAudits: config.maxFinalAudits ?? 2,
     successionAfterSpawns: config.successionAfterSpawns ?? 32,
+    reviewGate: config.reviewGate ?? 'auto',
+    artifactMode: config.artifactMode ?? 'full',
     ...overrides,
   });
 
@@ -184,8 +203,26 @@ export function apply(ctx, config = {}) {
       if (!st0) return { text: `unknown run ${id}` };
       if (args.action === 'status') return { text: JSON.stringify(engine.status(id)) };
       if (args.action === 'drive') {
-        if (st0.mode !== 'boost') return { text: 'drive is implemented for boost runs; teamwork driving uses bt_teamwork_event' };
         const agent = exec.agent;
+        if (st0.mode === 'teamwork') {
+          const r = await engine.driveTeamwork(id, {
+            wakeLead: (s, text) => adapter.wakeLead(agent, `${text}\nrun_id: ${s.id}`),
+            notifyHuman: (s, text) => adapter.notifyHuman(agent, `${text}\nrun_id: ${s.id}`),
+            activate: async (s, role, ctxInfo = {}) => {
+              const key = role === 'teamwork_victory_auditor' ? 'victoryAuditor'
+                : role === 'teamwork_reviewer' ? 'reviewer'
+                : role === 'teamwork_challenger' ? 'challenger'
+                : role === 'teamwork_auditor' ? 'auditor'
+                : role === 'teamwork_worker' ? 'worker'
+                : role === 'teamwork_orchestrator' ? 'orchestrator'
+                : role === 'teamwork_explorer' ? 'explorer' : role;
+              const prompt = adapter.promptFor(key) || `Role: ${role}`;
+              const full = `${prompt}\n\n---\nGoal (verbatim):\n${s.goal}\n\nRun context:\n${JSON.stringify(ctxInfo)}`;
+              return adapter.activate({ role, prompt: full, parent: agent, name: `${role}-${s.id}-${ctxInfo.phase || 'step'}` });
+            },
+          });
+          return { text: JSON.stringify(r) };
+        }
         const r = await engine.driveBoost(id, {
           wakeLead: (s, text) => adapter.wakeLead(agent, `${text}\nrun_id: ${s.id}`),
           notifyHuman: (s, text) => adapter.notifyHuman(agent, `${text}\nrun_id: ${s.id}`),
@@ -226,11 +263,34 @@ export function apply(ctx, config = {}) {
       run_id: { type: 'string', required: true, description: 'Teamwork run id.' },
       promptDraft: { type: 'string', description: 'Final spec (optional).' },
       mode: { type: 'string', enum: ['development', 'demo', 'benchmark'], description: 'Integrity mode override.' },
+      projectRoot: { type: 'string', description: 'Absolute workspace root used for the protected-tests snapshot (optional).' },
     },
     output: textOut(),
     async execute(args) {
-      const st = engine.transition(String(args.run_id), { type: 'approve', promptDraft: args.promptDraft, mode: args.mode });
-      return { text: `state=${st.state}` };
+      const st = engine.transition(String(args.run_id), { type: 'approve', promptDraft: args.promptDraft, mode: args.mode, projectRoot: args.projectRoot });
+      return { text: `state=${st.state}${st.protectedFiles ? ` protected=${Object.keys(st.protectedFiles).length}` : ''}` };
+    },
+  }));
+
+  ctx.effect(() => ctx.tools.register({
+    name: 'bt_teamwork_amend',
+    description: 'Amend the frozen Teamwork specification with a reason. Records the previous draft/hash for audit.',
+    parameters: {
+      run_id: { type: 'string', required: true, description: 'Teamwork run id.' },
+      reason: { type: 'string', required: true, description: 'Why the specification changes (required, non-empty).' },
+      promptDraft: { type: 'string', description: 'New full specification markdown.' },
+      promptDraftHash: { type: 'string', description: 'Or a hash of the new specification.' },
+      affectedMilestones: { type: 'string', description: 'Comma-separated milestone ids affected by the change (optional).' },
+    },
+    output: textOut(),
+    async execute(args) {
+      const affected = typeof args.affectedMilestones === 'string' && args.affectedMilestones.trim()
+        ? args.affectedMilestones.split(',').map((x) => x.trim()).filter(Boolean) : undefined;
+      const st = engine.transition(String(args.run_id), {
+        type: 'amend', reason: String(args.reason), promptDraft: args.promptDraft, promptDraftHash: args.promptDraftHash,
+        ...(affected ? { affectedMilestones: affected } : {}),
+      });
+      return { text: st.amendError ? `amend rejected: ${st.amendError}` : `amended at ${st.revisedAt} count=${(st.amendments || []).length}` };
     },
   }));
 

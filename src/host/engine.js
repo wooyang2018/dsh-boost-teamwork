@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createBoostRun, reduceBoost, boostNextAction, boostIsTerminal } from '../kernel/boost.mjs';
 import { createTeamworkRun, reduceTeamwork, teamworkNextAction, teamworkIsTerminal, parseTeamworkFlags } from '../kernel/teamwork.mjs';
 import { validateGateReport, recordToolResult } from '../kernel/evidence.js';
+import { snapshotProtected, verifyProtected, computeVerdict } from '../kernel/contract.js';
 
 function sha256(text) { return createHash('sha256').update(String(text)).digest('hex'); }
 
@@ -115,9 +116,39 @@ export class Orchestrator {
     const state = this.runs.get(id);
     const journal = this.journals.get(id);
     if (!state || !journal) throw new Error(`unknown run ${id}`);
+    // Teamwork: snapshot protected test/config files once the spec is approved.
+    if (state.mode === 'teamwork' && event.type === 'approve' && event.projectRoot) {
+      const snap = snapshotProtected(event.projectRoot);
+      journal.append({ type: 'protected_snapshot', files: snap.files, root: event.projectRoot });
+      state.protectedFiles = snap.files;
+      state.protectedRoot = event.projectRoot;
+    }
     journal.append(event);
     if (state.mode === 'boost') reduceBoost(state, event);
     else reduceTeamwork(state, event);
+    // Teamwork: verify protected files whenever a milestone gate round completes.
+    if (state.mode === 'teamwork' && event.type === 'gate_result' && Array.isArray(event.gates)) {
+      const allPass = event.gates.length > 0 && event.gates.every((g) => g.verdict === 'pass');
+      if (allPass && state.protectedFiles) {
+        const check = verifyProtected(state.protectedRoot, { files: state.protectedFiles });
+        journal.append({ type: 'protected_check', ok: check.ok, violations: check.violations });
+        state.protectedOk = check.ok;
+        if (!check.ok) {
+          const m = state.milestones.find((x) => x.id === event.id);
+          if (m) m.state = 'rejected';
+          state.state = 'awaiting_human';
+          state.humanReason = 'protected_tests_changed';
+          state.lastVerdict = 'refuted';
+        }
+      }
+      state.lastVerdict = computeVerdict({
+        gates: event.gates,
+        protectedOk: state.protectedOk !== false,
+      });
+    }
+    if (state.mode === 'teamwork' && event.type === 'final_audit' && event.audit) {
+      state.lastVerdict = state.protectedOk === false ? 'refuted' : (event.audit.verdict === 'pass' && computeVerdict({ gates: event.audit.gates || [], protectedOk: true }) === 'verified' ? 'verified' : (event.audit.verdict === 'pass' ? 'unverified' : 'refuted'));
+    }
     this.saveState(state);
     return state;
   }
@@ -151,6 +182,8 @@ export class Orchestrator {
       for (const rec of journal.events) {
         if (rec.type === 'run_created') continue;
         if (rec.type === 'tool_result') { recordToolResult(this.toolIndex, rec.seq, rec.cmd, rec.exitCode, rec.stdout); continue; }
+        if (rec.type === 'protected_snapshot') { state.protectedFiles = rec.files; state.protectedRoot = rec.root; continue; }
+        if (rec.type === 'protected_check') { state.protectedOk = rec.ok; continue; }
         if (created.mode === 'boost') reduceBoost(state, rec); else reduceTeamwork(state, rec);
       }
       this.runs.set(name, state);
@@ -223,4 +256,140 @@ export class Orchestrator {
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
   }
+
+  /**
+   * Teamwork driver: advance one run through its phases using host-supplied IO.
+   * deps = {
+   *   activate(run, role, context) -> Promise<{activationId?, status, summary, parsed?}>,
+   *   wakeLead(run, text), notifyHuman(run, text),
+   * }
+   * `activate` may return `parsed` (structured object) or the driver parses the summary JSON.
+   * Returns { kind, ... } describing what happened or what the run now waits for.
+   */
+  async driveTeamwork(id, deps) {
+    const s = this.runs.get(id);
+    if (!s || s.mode !== 'teamwork') throw new Error(`not a teamwork run: ${id}`);
+    if (s.state === 'completed' || s.state === 'aborted') return { kind: 'terminal', state: s.state };
+    if (s.state === 'awaiting_human' || s.state === 'rejected') {
+      deps.notifyHuman?.(s, `Teamwork run ${s.id} needs a human decision: ${s.humanReason || 'rejected'}`);
+      return { kind: 'human_gate', reason: s.humanReason || 'rejected' };
+    }
+    if (s.state === 'requested' || s.state === 'interviewing') {
+      deps.wakeLead?.(s, `Teamwork run ${s.id}: continue the scoping interview and submit the prompt draft with bt_teamwork_draft.`);
+      return { kind: 'await_interview', state: s.state };
+    }
+    if (s.state === 'awaiting_approval') {
+      deps.notifyHuman?.(s, `Teamwork run ${s.id}: prompt draft is ready and needs explicit approval before any worker starts.`);
+      return { kind: 'await_approval' };
+    }
+    if (s.activations >= (s.policy.maxActivationsPerRun || 40)) {
+      this.transition(id, { type: 'human_decision', decision: 'abort', reason: 'activation_budget_exhausted' });
+      return { kind: 'budget' };
+    }
+
+    if (s.state === 'approved' || (s.state === 'orchestrating' && s.milestones.length === 0 && s.generation === 0)) {
+      const attempt = await deps.activate(s, 'teamwork_orchestrator', { phase: 'plan' });
+      const parsed = attempt.parsed || parseJsonFromSummary(attempt.summary);
+      this.transition(id, { type: 'orchestrator_started', childId: attempt.activationId || `gen-${s.generation + 1}` });
+      if (parsed && Array.isArray(parsed.milestones)) {
+        this.transition(id, { type: 'plan', milestones: parsed.milestones });
+        if (s.planErrors && s.planErrors.length) {
+          deps.wakeLead?.(s, `Teamwork plan rejected: ${s.planErrors.join('; ')}. Ask the orchestrator for a corrected plan.`);
+          return { kind: 'plan_errors', errors: s.planErrors };
+        }
+        return { kind: 'planned', milestones: s.milestones.map((m) => m.id) };
+      }
+      return { kind: 'await_plan', summary: attempt.summary };
+    }
+
+    if (s.state === 'orchestrating') {
+      const action = teamworkNextAction(s);
+      if (action.kind === 'successor') {
+        const note = `Write the successor handoff (handoff.md): completed milestones, exact repo state, baselines, next milestone. Then stop; a fresh orchestrator will continue.`;
+        const old = await deps.activate(s, 'teamwork_orchestrator', { phase: 'handoff', note });
+        const attempt = await deps.activate(s, 'teamwork_orchestrator', { phase: 'plan-successor', handoff: old.summary, previousPlan: s.milestones });
+        const parsed = attempt.parsed || parseJsonFromSummary(attempt.summary);
+        this.transition(id, { type: 'successor_started', childId: attempt.activationId || `gen-${s.generation + 1}` });
+        if (parsed && Array.isArray(parsed.milestones)) {
+          // successor returns remaining milestones; append only new ones
+          const existing = new Set(s.milestones.map((m) => m.id));
+          const merged = [...s.milestones, ...parsed.milestones.filter((m) => !existing.has(m.id))];
+          this.transition(id, { type: 'plan', milestones: merged.map((m) => m.state === 'approved' ? { ...m, dependsOn: m.dependsOn || [] } : m) });
+          // plan() resets milestone states; restore approved ones for already-done milestones
+          for (const m of s.milestones) { const prev = parsed.milestones.find((x) => x.id === m.id); if (prev?.state === 'approved') m.state = 'approved'; }
+          this.saveState(s);
+        }
+        return { kind: 'successor', generation: s.generation, milestones: s.milestones.map((m) => ({ id: m.id, state: m.state })) };
+      }
+      if (action.kind === 'activate' && (action.role === 'teamwork_worker')) {
+        const milestone = s.milestones.find((m) => m.id === action.milestone);
+        const repair = milestone.state === 'needs_revision';
+        if (repair) this.transition(id, { type: 'milestone_repair_started', id: milestone.id });
+        else this.transition(id, { type: 'milestone_started', id: milestone.id });
+        const attempt = await deps.activate(s, 'teamwork_worker', { phase: repair ? 'repair' : 'implement', milestone: milestone.id, title: milestone.title, ownedFiles: milestone.ownedFiles, previousFindings: milestone.gates.slice(-1)[0] || null });
+        if (attempt.status !== 'completed') {
+          s.humanReason = 'worker_failed'; s.state = 'awaiting_human';
+          this.journalFor(id).append({ type: 'worker_failed', milestone: milestone.id, summary: String(attempt.summary || '').slice(0, 2000) });
+          this.saveState(s);
+          deps.notifyHuman?.(s, `Teamwork run ${s.id}: worker failed on milestone ${milestone.id}.`);
+          return { kind: 'worker_failed', milestone: milestone.id };
+        }
+        this.transition(id, { type: 'milestone_review', id: milestone.id });
+        // run gate specialists in parallel
+        const roles = rolesForGate(s.executionPath, s.integrityMode);
+        const gateResults = await Promise.all(roles.map(async (role) => {
+          const g = await deps.activate(s, role, { phase: 'gate', milestone: milestone.id, title: milestone.title, ownedFiles: milestone.ownedFiles, workerSummary: attempt.summary });
+          const parsed = g.parsed || parseJsonFromSummary(g.summary) || {};
+          return { role, verdict: parsed.verdict || (g.status === 'completed' ? 'pass' : 'revise'), findings: parsed.findings || [], evidence: parsed.evidence || [] };
+        }));
+        this.transition(id, { type: 'gate_result', id: milestone.id, gates: gateResults });
+        if (s.state === 'awaiting_human') {
+          deps.notifyHuman?.(s, `Teamwork run ${s.id}: ${s.humanReason}`);
+          return { kind: 'human_gate', reason: s.humanReason };
+        }
+        if (milestone.state === 'approved' && s.policy.reviewGate === 'human') {
+          this.transition(id, { type: 'milestone_human_gate', id: milestone.id });
+          deps.notifyHuman?.(s, `Teamwork run ${s.id}: milestone ${milestone.id} approved by gates; human review required.`);
+          return { kind: 'human_gate', reason: 'milestone_gate' };
+        }
+        return { kind: 'milestone_done', milestone: milestone.id, state: milestone.state, gates: gateResults.map((g) => ({ role: g.role, verdict: g.verdict })) };
+      }
+      if (action.kind === 'activate' && action.role === 'teamwork_victory_auditor') {
+        const g = await deps.activate(s, 'teamwork_victory_auditor', { phase: 'final_audit', milestones: s.milestones.map((m) => ({ id: m.id, state: m.state })) });
+        const parsed = g.parsed || parseJsonFromSummary(g.summary) || {};
+        const audit = { verdict: parsed.verdict || (g.status === 'completed' ? 'pass' : 'fail'), findings: parsed.findings || [], evidence: parsed.evidence || [], summary: String(g.summary || '').slice(0, 4000) };
+        this.transition(id, { type: 'final_audit', audit });
+        if (s.state === 'rejected') { deps.notifyHuman?.(s, `Victory audit rejected; repair and re-audit.`); }
+        if (s.state === 'awaiting_human') { deps.notifyHuman?.(s, `Teamwork run ${s.id}: ${s.humanReason}`); }
+        return { kind: 'final_audit', state: s.state, verdict: s.lastVerdict };
+      }
+      return { kind: 'noop', action };
+    }
+    return { kind: 'noop', state: s.state };
+  }
+
+  journalFor(id) { return this.journals.get(id); }
+}
+
+/** Extract a JSON object from a model summary (fenced or inline). */
+export function parseJsonFromSummary(text) {
+  if (!text) return undefined;
+  const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
+  const candidate = fence ? fence[1] : text;
+  const start = candidate.indexOf('{');
+  const end = candidate.lastIndexOf('}');
+  if (start >= 0 && end > start) {
+    try { return JSON.parse(candidate.slice(start, end + 1)); } catch { /* ignore */ }
+  }
+  return undefined;
+}
+
+/** Gate role lineup by execution path and integrity mode. */
+export function rolesForGate(path, integrityMode) {
+  const reviewer = 'teamwork_reviewer';
+  const challenger = 'teamwork_challenger';
+  const auditor = 'teamwork_auditor';
+  if (path === 'focused') return [reviewer, challenger, auditor];
+  if (integrityMode === 'benchmark') return ['teamwork_reviewer', 'teamwork_challenger', auditor, 'teamwork_auditor'];
+  return ['teamwork_reviewer', 'teamwork_challenger', auditor];
 }

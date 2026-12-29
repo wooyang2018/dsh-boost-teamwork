@@ -9,6 +9,23 @@ const PROMPTS = { ...BOOST, ...TEAMWORK };
 /** Roles that must never write repository source files. */
 export const READ_ONLY_ROLES = new Set(['teamwork_explorer', 'teamwork_reviewer', 'teamwork_challenger', 'teamwork_auditor', 'teamwork_victory_auditor', 'boost_falsifier_worker']);
 
+/** Tools denied to read-only children: file edits, shell execution and sub-delegation. */
+export const READ_ONLY_DENY_TOOLS = new Set([
+  'write', 'edit', 'apply_patch', 'read_image_writer', 'str_replace_editor', 'str_replace_based_edit_tool',
+  'pwsh', 'bash', 'shell', 'terminal_send', 'terminal_open',
+  'subagent', 'subagent_fork', 'send_message', 'plugin_manager', 'enter_worktree', 'exit_worktree',
+  'write_file', 'edit_file', 'replace_in_file', 'delete_file',
+]);
+
+/** Role-name prefix -> read-only. Matches dispatches named `<role>-<runId>-...`. */
+export function isReadOnlyDispatch(name) {
+  if (!name) return false;
+  for (const role of READ_ONLY_ROLES) {
+    if (name === role || name.startsWith(`${role}-`) || name.startsWith(`${role}:`)) return true;
+  }
+  return false;
+}
+
 export class HostAdapter {
   constructor(ctx, options = {}) {
     this.ctx = ctx;
@@ -47,11 +64,27 @@ export class HostAdapter {
         ...(Object.keys(options).length ? { agentOptions: options } : {}),
         maxDepth, signal: ac.signal,
       });
-      onStarted?.({ childId: activation.childId, name: activation.name });
+      onStarted?.({ childId: activation.childId, name: activation.name, role });
+      // Read-only enforcement on the child's own scoped context: remove write/exec/delegation tools.
+      let disposeRestrict;
+      if (READ_ONLY_ROLES.has(role)) {
+        try {
+          const agents = this.ctx.get('agents');
+          const child = agents?.get?.(activation.childId);
+          const tools = this.ctx.get('tools');
+          if (child?.ctx && tools?.restrict) {
+            const d = tools.restrict.call(child.ctx, { deny: [...READ_ONLY_DENY_TOOLS] });
+            disposeRestrict = d;
+          }
+        } catch (e) {
+          this.ctx.logger?.warn?.(`[boost-teamwork] read-only restriction failed for ${role}: ${e?.message || e}`);
+        }
+      }
       let res;
       try {
         res = await activation.result;
       } finally {
+        try { disposeRestrict?.(); } catch { /* ignore */ }
         await activation.dispose?.().catch(() => undefined);
       }
       const summary = (res.output || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
