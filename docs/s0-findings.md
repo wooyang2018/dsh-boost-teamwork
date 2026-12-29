@@ -1,5 +1,7 @@
 # S0 技术验证结果
 
+> **历史快照（S0，2026-12-29）**：以下是探测 DSH `0.4.0-rc.1` 扩展点时的原始记录。后续决定：插件**不使用** DSH 实验性 `worktrees` 服务，改由自建 `git worktree add` 做 Teamwork 隔离（见 [worktree-isolation.md](worktree-isolation.md)）；当前整体状态见 [architecture.md](architecture.md) 与 [DETAIL.md](DETAIL.md)。
+>
 - 日期：2026-12-29
 - 宿主：`D:\deepseek-harness\DeepSeek Harness.exe`，DSH `0.4.0-rc.1`，Windows
 - 隔离环境：`DSH_HOME=<repo>\.tmp\probe-home`，profile `probe` 由 `dsh plugin --profile probe add <repo>` 初始化（模板 `@deepseek-ai/dsh-base`）

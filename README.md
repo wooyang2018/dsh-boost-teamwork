@@ -1,10 +1,39 @@
 # Boost + Teamwork（DSH 插件）
 
-为 DeepSeek Harness 提供两个命令：
+为 DeepSeek Harness 提供两条多智能体编排主线：
 
-- `/boost <任务>`：深度推理流水线（实现 → 对抗式改进 → 独立复核）。
-- `/teamwork <目标>`：范围访谈 → 独立里程碑执行 → 多角度门禁 → 终局独立审计。
+- `/boost <任务>`：先由 lead 模型选择路由（solo / coder / investigator），再走“实现 → 对抗式改进 → 独立复核”流水线。
+- `/teamwork <目标>`：访谈 → 规格审批 → **Git worktree 隔离**下的里程碑计划、worker 实现、多角度门禁与返工，最后经终局独立审计。
 
-当前为 **S0 技术验证**版本：已注册命令与 `bt_status` 工具，编排引擎正在按规格实现。设计见 [docs/specs/2026-12-29-boost-teamwork.md](docs/specs/2026-12-29-boost-teamwork.md)。
+## 状态
 
-许可：MIT。
+- 宿主：DeepSeek Harness `0.4.0-rc.1`（`engines.dsh` 约束 `>=0.4.0-rc.1 <0.4.1`）。
+- 测试：`node --test tests/*.test.mjs` → 53 项通过。
+- 真实模型：Boost 已完整跑通 `coder → round0 → improvement → verifying → completed`（`boost-129c30cd`）；Teamwork 已跑通 worktree 创建、orchestrator 计划、worker 实现与门禁裁决（`teamwork-00f53bc1`）。
+- 验证记录见 [docs/real-model-e2e.md](docs/real-model-e2e.md)、[docs/worktree-isolation.md](docs/worktree-isolation.md)。
+
+## 命令
+
+| 命令 | 说明 |
+|---|---|
+| `/boost <任务>` | 创建 Boost 运行并唤醒 lead 模型做 triage |
+| `/teamwork [flags] <目标>` | 创建 Teamwork 运行（默认先访谈） |
+
+`/teamwork` 支持 `[skip-interview]`、`[mode=development\|demo\|benchmark]`、`[path=general\|focused]`。
+
+## 工具
+
+`bt_status`、`bt_boost_triage`、`bt_boost_verify`、`bt_run_action`、`bt_teamwork_draft`、`bt_teamwork_approve`、`bt_teamwork_amend`、`bt_teamwork_event`。
+
+## 文档
+
+- 架构、来源与经验：[docs/architecture.md](docs/architecture.md)
+- 使用说明：[docs/DETAIL.md](docs/DETAIL.md)
+- 设计规格：[docs/specs/2026-12-29-boost-teamwork.md](docs/specs/2026-12-29-boost-teamwork.md)
+- 隔离实现：[docs/worktree-isolation.md](docs/worktree-isolation.md)
+- 真实模型验证：[docs/real-model-e2e.md](docs/real-model-e2e.md)
+- 决策与调研：[docs/reference-strategy.md](docs/reference-strategy.md)、[docs/teamwork-reference-survey.md](docs/teamwork-reference-survey.md)、[docs/optimization-plan.md](docs/optimization-plan.md)
+
+## 许可与第三方声明
+
+MIT。提示词蓝本改编自 `Rea1Felix/agy-skills`（MIT），详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

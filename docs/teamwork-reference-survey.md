@@ -62,3 +62,11 @@
    - `SHA-256 锁定 REQUEST.md` 与 `amend` 受控修订（我们已有冻结文件哈希基础）。
 3. 参考 `opencode-teamwork-v2` 的 `permission.evaluate` 运行时只读强制与 `teamwork_security_audit` 合并前安全门（当前 DSH `worktrees` 未挂载，实现需先接入）。
 4. 若你想要最接近官方的提示词，我们可以在本机从 `language_server.exe` 抽取更多官方内置角色文本做**内部对照材料**（不打包进开源代码），但开源发布仍需用自有措辞。
+
+## 6. 采纳结果（2026-12-29 晚）
+
+- 已按官方 2.35.x 行为对齐：Succession 阈值 32（并可配置）、Boost 改进轮官方 5 段报告、`teamwork_victory_auditor` 三阶段提示词、`artifactMode: full|minimal` 字段、角色名 `teamwork_*`。
+- 已采纳的工程实践：`teamwork-engine` 的 `amend`、`reviewGate: human|auto`、里程碑人工门、不自动合并；`OpenCode-Team` 的 `cmd + exitCode + stdoutSha256` 证据格式与哈希链；`opencode-teamwork-v2` 的仓库外 worktree 思路与只读强制（改用 DSH `tools.restrict`/`tools.guard`）。
+- Teamwork 隔离最终选择**仅 Git worktree**（自建 `git worktree add`），原复制副本方案已删除，见 [worktree-isolation.md](worktree-isolation.md)。
+- 未采纳：83 个 `teamwork_*` 角色、Pipeline/Swarm/Conductor 多拓扑、`teamwork-cost`、SQLite/outbox、配额感知模型池；canary 与树摘要失效也未实现。
+- 当前架构与逐部分来源见 [architecture.md](architecture.md)。

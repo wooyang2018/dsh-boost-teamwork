@@ -1,5 +1,7 @@
 # 迭代记录（2026-12-29）：用户拍板后的实现
 
+> **历史记录**：本文记录当天的实现切片。后续变化：Teamwork 隔离由“复制工作副本”改为**仅 Git worktree**（`createProjectWorkspace` 已删除，见 [worktree-isolation.md](worktree-isolation.md)）；Web UI 已实机验证（[screenshots/orchestration-panel.png](screenshots/orchestration-panel.png)）；真实模型 E2E 已跑通 Boost 完整闭环与 Teamwork 的 worktree/计划/worker/门禁（见 [real-model-e2e.md](real-model-e2e.md)）；测试现为 53 项。当前状态见 [architecture.md](architecture.md)。
+>
 ## 用户决策
 
 1. 防篡改做**精简版**：`protected-tests` + 三态裁决（`verified/refuted/unverified`），**不做 canary**。

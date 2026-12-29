@@ -27,7 +27,7 @@
    - 属于 **experimental** 包；`create`/`enter` 仅在本地执行宿主可用时工作，远程执行宿主报 `WORKTREE_HOST_UNSUPPORTED`。
    - 在执行宿主为远程时拒绝；worktree 中的会话固定在本机。
    - 子代理的 `cwd` 给到 worktree 路径即可让子代理在独立目录工作，但它与父会话的“进入/会话记录”语义不同（`create` 会切换调用者自身会话）。
-   - 若用我们的 Teamwork 隔离项目目录方案（复制工作副本），不需要 `worktrees`；若要在当前仓库做并行 worker 隔离，则需要 profile 挂载该 bundle。
+   - 我们的 Teamwork 隔离不经过该服务（见下节）；如果今后要让模型工具 `enter_worktree` / `exit_worktree` 在当前仓库可用，才需要在 profile 中挂载该 bundle。
 
 ## 本插件现状与建议
 

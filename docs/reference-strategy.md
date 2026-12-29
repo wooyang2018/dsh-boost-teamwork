@@ -73,3 +73,21 @@
 5. 继续按原计划完成 S2 驱动循环 / S3 UI / S4 真实 E2E。
 
 **不做**：不复制 Google 专有提示词原文进入开源仓库；不照搬 73 个角色；不在无验收契约时宣称 verified（保持 `unverified` 三态）。
+
+## 5. 实施结果对照（2026-12-29 晚）
+
+本节记录上述策略最终的落地情况，覆盖前文的“优先级”表述。
+
+| 参考 | 落地内容 | 位置 | 未采用 |
+|---|---|---|---|
+| 官方 Antigravity 行为（公开文档 + 本机 2.35.0 提取） | Boost 三路由、5 段改进报告、Succession 32（可配置）、Victory Auditor 三阶段、`artifactMode` 字段、Teamwork 仅保留 `prompt_draft` 的语义 | `src/kernel/boost.mjs`、`teamwork.mjs`、`src/prompts/roles.js`、`docs/antigravity-sync-2026-12-24.md` | Google 专有提示词原文、83 角色全量、Pipeline/Swarm |
+| `Rea1Felix/agy-skills`（MIT） | 提示词蓝本（Boost 管线与 Teamwork 访谈/角色结构），已按官方最新行为改写为自有措辞 | `src/prompts/roles.js`、`THIRD_PARTY_NOTICES.md` | 旧版 Succession 16、旧版报告模板 |
+| `Enderfga/claw-orchestrator` | 验收契约不由 agent 写、`protected-tests` 字节比对、三态 `verified/refuted/unverified`、审批时快照 + 每次 `gate_result` 复核 | `src/kernel/contract.js`、`src/host/engine.js` | canary 必败测试、树摘要失效、独立 evidence bundle、`maxBudgetUsd` |
+| `aditya0si/OpenCode-Team` / `sorcnr/opencode-teamwork-v2` | 证据格式 `cmd + exitCode + stdoutSha256` 并回溯到已记录工具结果（`seq` 校验）；运行时拥有状态与哈希链；仓库外 worktree 思路；只读角色的运行时代码级强制 | `src/kernel/evidence.js`、`src/kernel/journal.js`、`src/host/engine.js`、`src/host/adapter.js`、`src/host/worktree.js` | 其源码、SQLite、`teamwork_cost` 等具体实现 |
+| `wanglongan587/teamwork-engine` | `amend` 受控修订（理由/前值/时间）、`promptDraftHash`、`reviewGate: human\|auto` 与里程碑人工门、不自动合并/清理 | `src/kernel/teamwork.mjs`、`src/host/index.js`、`src/host/worktree.js` | 每里程碑新 orchestrator（以 generation/succession 代替）、其代码 |
+| `yzu883n/teamwork-dsh` | 总尝试额度思路 → `maxActivations` / `maxActivationsPerRun` / `maxFinalAudits` / `maxMilestoneRepairs` | `src/kernel/*.mjs` 策略、`cordis.patch.yml` | 每 Attempt 独立 SDK 进程、SQLite 状态、幂等命令/outbox/SSE |
+| DSH 0.4.0-rc.1 宿主 API | `inject`/`ctx.inject`、`ctx.effect`、命令与 8 个工具、`subagents.startActivation`、`agent.followup`、`tools.restrict`/`tools.guard`、客户端 slots、`webServer.register` | `src/host/index.js`、`adapter.js`、`src/client/client.js` | — |
+| `@deepseek-ai/dsh-experimental-worktree` 调研 | 作为自建 `git worktree add` 的依据（默认池位置、分支语义、会话目录切换语义） | `docs/worktrees-research.md`、`docs/worktree-isolation.md` | 未依赖该实验包（不挂载、不调用 `ctx.worktrees`） |
+| `kaankimyager/antigravity-xteam`、`toonight/get-shit-done-for-antigravity` | 独占文件所有权、DAG 校验、预算上限 + 人工门、规范/计划/进度文档分离 | `src/kernel/teamwork.mjs`（`validateMilestones`、预算）、`src/prompts/roles.js` | 配额感知多模型池、0-Token Static Gate、原子提交、`gsd-verifier` 流程 |
+
+整体状态与逐部分来源见 [architecture.md](architecture.md)。
