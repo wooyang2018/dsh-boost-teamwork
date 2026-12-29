@@ -84,6 +84,11 @@ export function reduceBoost(state, event) {
       s.humanReason = 'improvement_budget_exhausted';
       return stamp(s);
     }
+    case 'solo_done': {
+      if (s.state !== 'routed_solo') return s;
+      s.state = 'completed';
+      return stamp(s);
+    }
     case 'human_resume': {
       if (s.state !== 'awaiting_human') return s;
       if (event.decision === 'continue') {

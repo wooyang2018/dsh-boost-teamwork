@@ -143,6 +143,7 @@ export function reduceTeamwork(state, event) {
     case 'draft_ready': {
       if (s.state !== 'interviewing' && s.state !== 'awaiting_approval') return s;
       s.promptDraft = String(event.promptDraft ?? '');
+      if (event.promptDraftHash) s.promptDraftHash = String(event.promptDraftHash);
       s.state = 'awaiting_approval';
       return stamp(s);
     }
@@ -318,6 +319,55 @@ export function reduceTeamwork(state, event) {
       if (s.state !== 'rejected' && s.state !== 'awaiting_human') return s;
       s.state = 'orchestrating';
       s.humanReason = undefined;
+      return stamp(s);
+    }
+    case 'milestone_retry': {
+      // User-only retry (spec §5.8): worker_failed -> re-plan the active milestone;
+      // an exhausted rejected milestone in orchestrating -> one more repair round.
+      if (s.state === 'awaiting_human' && s.humanReason === 'worker_failed') {
+        const target = (event.id && s.milestones.find((x) => x.id === event.id))
+          || s.milestones.find((x) => x.id === s.currentMilestone)
+          || s.milestones.find((x) => x.state === 'active');
+        if (!target) return s;
+        target.state = 'planned';
+        s.state = 'orchestrating';
+        s.humanReason = undefined;
+        s.currentMilestone = undefined;
+        return stamp(s);
+      }
+      if (s.state === 'orchestrating') {
+        const target = (event.id && s.milestones.find((x) => x.id === event.id && x.state === 'rejected'))
+          || s.milestones.find((x) => x.state === 'rejected');
+        if (!target) return s;
+        target.state = 'needs_revision';
+        return stamp(s);
+      }
+      return s;
+    }
+    case 'protected_blocked': {
+      if (s.state !== 'orchestrating' && s.state !== 'awaiting_human') return s;
+      const m = s.milestones.find((x) => x.id === event.milestoneId);
+      if (m) m.state = 'rejected';
+      s.protectedFailure = { milestoneId: event.milestoneId || null };
+      s.protectedViolations = Array.isArray(event.violations) ? event.violations : [];
+      s.protectedOk = false;
+      s.lastVerdict = 'refuted';
+      s.state = 'awaiting_human';
+      s.humanReason = 'protected_tests_changed';
+      if (s.currentMilestone === event.milestoneId) s.currentMilestone = null;
+      return stamp(s);
+    }
+    case 'protected_recheck_ok': {
+      if (s.state !== 'awaiting_human' || s.humanReason !== 'protected_tests_changed') return s;
+      const id = s.protectedFailure?.milestoneId;
+      const m = id ? s.milestones.find((x) => x.id === id) : undefined;
+      if (m) m.state = 'approved';
+      s.state = 'orchestrating';
+      s.humanReason = undefined;
+      s.protectedOk = true;
+      s.protectedViolations = [];
+      s.protectedFailure = undefined;
+      s.lastVerdict = 'unverified';
       return stamp(s);
     }
     case 'human_decision': {

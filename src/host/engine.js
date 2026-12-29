@@ -71,7 +71,20 @@ export class Orchestrator {
     this.journals = new Map();
     this.timers = new Set();
     this.toolIndex = new Map();
+    this.changeListeners = new Set();
     fs.mkdirSync(stateDir, { recursive: true });
+  }
+
+  /** Subscribe to run state changes (SSE/read-model invalidation). */
+  onChange(listener) {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
+  emitChange(runId, type) {
+    for (const fn of [...this.changeListeners]) {
+      try { fn(runId, type); } catch { /* listener failures never break a transition */ }
+    }
   }
 
   runDir(id) { return path.join(this.stateDir, 'runs', id); }
@@ -87,6 +100,7 @@ export class Orchestrator {
     this.runs.set(id, state);
     journal.append({ type: 'run_created', mode: 'boost', task, sessionId, policy });
     this.saveState(state);
+    this.emitChange(id, 'run_created');
     return state;
   }
 
@@ -101,6 +115,7 @@ export class Orchestrator {
     this.runs.set(id, state);
     journal.append({ type: 'run_created', mode: 'teamwork', goal, sessionId, policy, integrityMode: mode, executionPath, skipInterview });
     this.saveState(state);
+    this.emitChange(id, 'run_created');
     return state;
   }
 
@@ -134,29 +149,29 @@ export class Orchestrator {
     if (state.mode === 'boost') reduceBoost(state, event);
     else reduceTeamwork(state, event);
     // Teamwork: verify protected files whenever a milestone gate round completes.
+    // The protected outcome is folded through kernel events so a restart replays the same state.
     if (state.mode === 'teamwork' && event.type === 'gate_result' && Array.isArray(event.gates)) {
       const allPass = event.gates.length > 0 && event.gates.every((g) => g.verdict === 'pass');
+      state.lastVerdict = computeVerdict({
+        gates: event.gates,
+        protectedOk: state.protectedOk !== false,
+      });
       if (allPass && state.protectedFiles) {
         const check = verifyProtected(state.protectedRoot, { files: state.protectedFiles });
         journal.append({ type: 'protected_check', ok: check.ok, violations: check.violations });
         state.protectedOk = check.ok;
         if (!check.ok) {
-          const m = state.milestones.find((x) => x.id === event.id);
-          if (m) m.state = 'rejected';
-          state.state = 'awaiting_human';
-          state.humanReason = 'protected_tests_changed';
-          state.lastVerdict = 'refuted';
+          const blocked = { type: 'protected_blocked', milestoneId: event.id, violations: check.violations };
+          journal.append(blocked);
+          reduceTeamwork(state, blocked);
         }
       }
-      state.lastVerdict = computeVerdict({
-        gates: event.gates,
-        protectedOk: state.protectedOk !== false,
-      });
     }
     if (state.mode === 'teamwork' && event.type === 'final_audit' && event.audit) {
       state.lastVerdict = state.protectedOk === false ? 'refuted' : (event.audit.verdict === 'pass' && computeVerdict({ gates: event.audit.gates || [], protectedOk: true }) === 'verified' ? 'verified' : (event.audit.verdict === 'pass' ? 'unverified' : 'refuted'));
     }
     this.saveState(state);
+    this.emitChange(id, event.type);
     return state;
   }
 
@@ -338,6 +353,7 @@ export class Orchestrator {
           s.humanReason = 'worker_failed'; s.state = 'awaiting_human';
           this.journalFor(id).append({ type: 'worker_failed', milestone: milestone.id, summary: String(attempt.summary || '').slice(0, 2000) });
           this.saveState(s);
+          this.emitChange(id, 'worker_failed');
           deps.notifyHuman?.(s, `Teamwork run ${s.id}: worker failed on milestone ${milestone.id}.`);
           return { kind: 'worker_failed', milestone: milestone.id };
         }

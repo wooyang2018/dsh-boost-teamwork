@@ -1,139 +1,179 @@
 // Boost + Teamwork — DSH Host plugin entry.
-// Registers /boost, /teamwork commands and model-facing tools that drive the persisted
-// runs in the orchestrator engine. Host services are bound lazily so the plugin still
-// loads in profiles that omit optional services.
+// Registers /boost, /teamwork commands, four model-facing tools, the authenticated
+// state/SSE/actions routes, the native Action Card kind, and the serial AutoRunner
+// (via RunRuntime). User-decision actions are never exposed as model tools.
 import { Orchestrator } from './engine.js';
 import { createUserMessage } from './message.js';
 import { HostAdapter, READ_ONLY_DENY_TOOLS, isReadOnlyDispatch } from './adapter.js';
-import { snapshotProtected } from '../kernel/contract.js';
-import { createTeamworkWorktree } from './worktree.js';
+import { RunRuntime } from './runtime.js';
+import { activationName, freshNonce } from './naming.js';
+
+export { activationName, freshNonce };
 
 export const name = 'boost-teamwork';
 export const inject = ['commands', 'tools', 'sessionProjections'];
-const OPTIONAL = ['subagents', 'goals', 'systemPrompt', 'agentTeams', 'worktrees', 'storageDomain', 'agentDefaultModel', 'jobs', 'webServer'];
-const runtime = { ready: {}, ctx: undefined };
+const OPTIONAL = ['subagents', 'goals', 'systemPrompt', 'agentTeams', 'worktrees', 'storageDomain', 'agentDefaultModel', 'jobs', 'webServer', 'actionCards', 'agents', 'workingDirectory'];
+const runtimeState = { ready: {}, ctx: undefined };
 
 const VERSION = '0.1.0';
+const CARD_ACTION = 'boost-teamwork-decision';
 
 function textOf(blocks) {
   return (blocks || []).filter((b) => b && b.type === 'text').map((b) => b.text).join('\n');
 }
 
-// DSH child-agent names must be 1-32 chars of lower-case letters, digits and hyphens,
-// start with a letter, and never be "lead". Role ids and run ids do not satisfy that
-// (underscores, length, the teamwork- prefix), so map them onto a short stable alias.
-const ROLE_ALIAS = {
-  boost_worker_l0: 'worker',
-  boost_improvement_worker: 'improver',
-  boost_falsifier_worker: 'falsifier',
-  boost_investigator_worker: 'investigator',
-  teamwork_orchestrator: 'orchestrator',
-  teamwork_worker: 'worker',
-  teamwork_explorer: 'explorer',
-  teamwork_reviewer: 'reviewer',
-  teamwork_challenger: 'challenger',
-  teamwork_auditor: 'auditor',
-  teamwork_victory_auditor: 'victory-auditor',
+function sendJson(res, status, body) {
+  try {
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(body));
+  } catch { /* response already closed */ }
+}
+
+function readBody(req, limit = 1_000_000) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) { reject(new Error('request body too large')); try { req.destroy?.(); } catch { /* ignore */ } return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+function requestAllowed(req, peer) {
+  const origin = req.headers?.origin;
+  const host = req.headers?.host;
+  if (origin && host) {
+    try { if (new URL(origin).host !== host) return false; } catch { return false; }
+  }
+  if (peer !== undefined) {
+    const principal = peer?.principal;
+    if (!principal || principal.kind !== 'owner') return false;
+    if (peer?.signal?.aborted) return false;
+  }
+  return true;
+}
+
+const cardDetailsSchema = {
+  safeParse(value) {
+    if (!value || typeof value !== 'object') return { success: false };
+    const { runId, decision, promptDraftHash } = value;
+    if (typeof runId !== 'string' || !runId) return { success: false };
+    if (decision !== 'draft-approval' && decision !== 'human-gate') return { success: false };
+    if (promptDraftHash !== undefined && typeof promptDraftHash !== 'string') return { success: false };
+    return { success: true, data: promptDraftHash === undefined ? { runId, decision } : { runId, decision, promptDraftHash } };
+  },
 };
-const PHASE_ALIAS = { plan: 'plan', implement: 'impl', repair: 'repair', handoff: 'handoff', 'plan-successor': 'succ' };
-
-let nonceCounter = 0;
-/** Short lowercase base36 nonce so a retried/resumed activation never reuses a name. */
-function freshNonce() {
-  nonceCounter = (nonceCounter + 1) % 46656; // 36^3
-  const time = Date.now().toString(36).slice(-4);
-  const seq = nonceCounter.toString(36).padStart(3, '0');
-  const salt = Math.random().toString(36).slice(2, 3);
-  return (time + seq + salt).toLowerCase();
-}
-
-/**
- * Build a valid, unique DSH subagent name for one activation: <role-alias>-<nonce>-<tag>.
- * DSH requires 1-32 chars of lower-case letters, digits and hyphens (starting with a
- * letter, not "lead"), and rejects a name already used by a subagent of the same parent,
- * so every call gets a fresh nonce.
- */
-export function activationName(role, tag = '', nonce = freshNonce()) {
-  const alias = ROLE_ALIAS[role] || String(role).replace(/_/g, '-');
-  const tagShort = PHASE_ALIAS[tag] || String(tag).replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 6);
-  const n = String(nonce).replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 8) || freshNonce();
-  let name = [alias, n, tagShort].filter(Boolean).join('-');
-  name = name.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '');
-  if (!/^[a-z]/.test(name)) name = `bt-${name}`;
-  if (name === 'lead') name = 'bt-lead';
-  if (name.length > 32) name = name.slice(0, 32).replace(/-+$/g, '');
-  return name;
-}
 
 export function apply(ctx, config = {}) {
-  const available = runtime.ready;
+  const available = runtimeState.ready;
   for (const svc of OPTIONAL) {
     try {
       if (ctx.get(svc) !== undefined) { available[svc] = true; continue; }
       ctx.inject([svc], () => { available[svc] = true; });
     } catch { /* unavailable in this composition */ }
   }
-  runtime.ctx = ctx;
+  runtimeState.ctx = ctx;
 
-  // State dir: $DSH_HOME/boost-teamwork or a plugin-config override.
   const home = process.env.DSH_HOME || `${process.env.USERPROFILE || process.env.HOME || '.'}/.dsh`;
   const stateDir = config.stateDir || `${home}/boost-teamwork`;
   const engine = new Orchestrator({ stateDir });
   const adapter = new HostAdapter(ctx, { provider: config.subagentProvider || 'spawn', roles: config.roles || {} });
-  ctx.effect(() => () => engine.dispose());
+  const runtime = new RunRuntime({ ctx, config, engine, adapter, logger: ctx.logger });
+  ctx.effect(() => () => { runtime.dispose(); engine.dispose(); });
 
-  // Source Git repository for a Teamwork run's worktree: explicit tool argument,
-  // else the calling agent's current working directory, else the Host process cwd.
-  const sourceRepository = (agent, explicit) => {
-    if (explicit) return explicit;
-    try {
-      const wd = ctx.get('workingDirectory');
-      const p = wd?.get?.(agent?.session);
-      if (p) return p;
-    } catch { /* service unavailable */ }
-    return agent?.session?.header?.cwd || process.cwd();
+  // ---------- authenticated HTTP: state / SSE / user actions ----------
+  const sse = new Map();
+  let broadcastTimer = null;
+  const scheduleBroadcast = () => {
+    if (broadcastTimer) return;
+    broadcastTimer = setTimeout(() => {
+      broadcastTimer = null;
+      for (const [res, meta] of sse) {
+        try {
+          const payload = JSON.stringify({ version: VERSION, generatedAt: Date.now(), runs: runtime.views(meta.sessionId ? { sessionId: meta.sessionId } : {}) });
+          res.write(`event: snapshot\ndata: ${payload}\n\n`);
+        } catch { /* client gone */ }
+      }
+    }, 120);
+    if (typeof broadcastTimer.unref === 'function') broadcastTimer.unref();
   };
-  // Lazily create the run's Git worktree (used by the [skip-interview] path, where the
-  // run starts already approved). Returns undefined on success, or an error message.
-  const ensureTeamworkWorktree = (run, agent, explicitRepo) => {
-    if (run.worktree?.path) return undefined;
-    if (['requested', 'interviewing', 'awaiting_approval', 'completed', 'aborted'].includes(run.state)) return undefined;
-    try {
-      const worktree = createTeamworkWorktree({
-        repositoryRoot: sourceRepository(agent, explicitRepo),
-        runId: run.id,
-        poolRoot: config.worktreeRoot,
-      });
-      engine.transition(run.id, { type: 'worktree_ready', worktree });
-      return undefined;
-    } catch (e) {
-      return e?.message || String(e);
-    }
-  };
-  // Authenticated read-only state route for the browser half (same-origin cookie session).
+  const offChange = engine.onChange(() => scheduleBroadcast());
+  ctx.effect(() => () => {
+    try { offChange && offChange(); } catch { /* ignore */ }
+    if (broadcastTimer) { clearTimeout(broadcastTimer); broadcastTimer = null; }
+  });
+
   try {
     ctx.inject(['webServer'], (childCtx) => {
       const webServer = childCtx.get('webServer');
-      childCtx.effect(() => webServer.register({
-      kind: 'exact', path: '/api/boost-teamwork/state',
-      handler: (request, response) => {
-        if (request.method !== 'GET') { response.writeHead(405, { allow: 'GET' }); response.end(); return; }
-        const origin = request.headers.origin;
-        const host = request.headers.host;
-        if (origin && host) {
-          try { const o = new URL(origin); if (o.host !== host) { response.writeHead(403, { 'content-type': 'application/json' }); response.end(JSON.stringify({ error: 'untrusted origin' })); return; } } catch { response.writeHead(403); response.end(); return; }
-        }
-        const body = JSON.stringify({ version: VERSION, runs: engine.list().map((r) => engine.status(r.id)) });
-        response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-        response.end(body);
-      },
-      }));
+      childCtx.effect(() => {
+        const disposers = [];
+        disposers.push(webServer.register({
+          kind: 'exact', path: '/api/boost-teamwork/state', auth: 'required',
+          handler: (req, res, peer) => {
+            if (req.method !== 'GET') { sendJson(res, 405, { ok: false, code: 'method-not-allowed' }); return; }
+            if (!requestAllowed(req, peer)) { sendJson(res, 403, { ok: false, code: 'forbidden' }); return; }
+            try {
+              const url = new URL(req.url || '/api/boost-teamwork/state', 'http://dsh.internal');
+              const sessionId = url.searchParams.get('sessionId') || undefined;
+              const runId = url.searchParams.get('runId') || undefined;
+              sendJson(res, 200, { version: VERSION, generatedAt: Date.now(), runs: runtime.views({ ...(sessionId ? { sessionId } : {}), ...(runId ? { runId } : {}) }) });
+            } catch (e) { sendJson(res, 500, { ok: false, code: 'error', message: e?.message || String(e) }); }
+          },
+        }));
+        disposers.push(webServer.register({
+          kind: 'exact', path: '/api/boost-teamwork/events', auth: 'required',
+          handler: (req, res, peer) => {
+            if (req.method !== 'GET') { sendJson(res, 405, { ok: false, code: 'method-not-allowed' }); return; }
+            if (!requestAllowed(req, peer)) { sendJson(res, 403, { ok: false, code: 'forbidden' }); return; }
+            try {
+              const url = new URL(req.url || '/api/boost-teamwork/events', 'http://dsh.internal');
+              const sessionId = url.searchParams.get('sessionId') || undefined;
+              res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+              res.write('retry: 3000\n\n');
+              const payload = JSON.stringify({ version: VERSION, generatedAt: Date.now(), runs: runtime.views(sessionId ? { sessionId } : {}) });
+              res.write(`event: snapshot\ndata: ${payload}\n\n`);
+              const heartbeat = setInterval(() => { try { res.write(': ping\n\n'); } catch { /* ignore */ } }, 15000);
+              if (typeof heartbeat.unref === 'function') heartbeat.unref();
+              const meta = { sessionId, heartbeat };
+              sse.set(res, meta);
+              const cleanup = () => { const cur = sse.get(res); if (cur) { clearInterval(cur.heartbeat); sse.delete(res); } };
+              res.on('close', cleanup);
+              req.on('close', cleanup);
+            } catch (e) { sendJson(res, 500, { ok: false, code: 'error', message: e?.message || String(e) }); }
+          },
+        }));
+        disposers.push(webServer.register({
+          kind: 'exact', path: '/api/boost-teamwork/actions', auth: 'required',
+          handler: async (req, res, peer) => {
+            if (req.method !== 'POST') { sendJson(res, 405, { ok: false, code: 'method-not-allowed' }); return; }
+            if (!requestAllowed(req, peer)) { sendJson(res, 403, { ok: false, code: 'forbidden' }); return; }
+            let body;
+            try { body = JSON.parse(await readBody(req)); } catch (e) { sendJson(res, 400, { ok: false, code: 'bad-request', message: e?.message || 'invalid JSON' }); return; }
+            if (!body || typeof body.runId !== 'string' || typeof body.verb !== 'string') { sendJson(res, 400, { ok: false, code: 'bad-request', message: 'runId and verb are required' }); return; }
+            const payload = body.payload && typeof body.payload === 'object' ? body.payload : {};
+            const result = runtime.applyUserDecision(body.runId, body.verb, payload);
+            if (!result.ok) {
+              sendJson(res, result.code === 'not-found' ? 404 : 409, { ok: false, code: result.code, message: result.message, ...(result.violations ? { violations: result.violations } : {}) });
+              return;
+            }
+            sendJson(res, 200, { ok: true, run: result.run });
+          },
+        }));
+        return () => {
+          for (const d of disposers) { try { d && d(); } catch { /* ignore */ } }
+          for (const [res, meta] of sse) { clearInterval(meta.heartbeat); try { res.end(); } catch { /* ignore */ } }
+          sse.clear();
+        };
+      }, 'boost-teamwork: http routes');
     });
-  } catch (e) {
-    ctx.logger?.warn?.(`[boost-teamwork] state route not registered: ${e?.message || e}`);
-  }
-  // Read-only hard guard: children dispatched for read-only roles never get write/exec/delegation tools.
-  // The subagent catalog exposes the child's name; the role prefix identifies read-only dispatches.
+  } catch (e) { ctx.logger?.warn?.(`[boost-teamwork] routes not registered: ${e?.message || e}`); }
+
+  // ---------- read-only hard guard (unchanged behaviour) ----------
   try {
     ctx.effect(() => ctx.tools.guard((exec) => {
       if (!READ_ONLY_DENY_TOOLS.has(exec.name) || !exec.agent) return undefined;
@@ -145,12 +185,14 @@ export function apply(ctx, config = {}) {
       } catch { /* namesOf needs a live tree; ignore */ }
       return undefined;
     }));
-  } catch (e) {
-    ctx.logger?.warn?.(`[boost-teamwork] read-only guard install failed: ${e?.message || e}`);
-  }
-  // Restart recovery from journals (tampered journals are skipped, never replayed).
+  } catch (e) { ctx.logger?.warn?.(`[boost-teamwork] read-only guard install failed: ${e?.message || e}`); }
+
+  // ---------- restart recovery ----------
   const recovered = engine.recoverAll();
   ctx.logger?.info?.(`[boost-teamwork] v${VERSION} stateDir=${stateDir} recovered=${JSON.stringify(recovered)}`);
+  for (const run of engine.list()) {
+    if (runtime.isAutoRunnable(run) && runtime.agentFor(run)) runtime.scheduleKick(run.id);
+  }
 
   const policyOf = (overrides = {}) => ({
     maxImprovementRounds: overrides.improvementRounds ?? config.maxImprovementRounds ?? 1,
@@ -165,6 +207,41 @@ export function apply(ctx, config = {}) {
     ...overrides,
   });
 
+  // ---------- Action Card kind (user-only verbs) ----------
+  ctx.inject(['actionCards'], (scope) => {
+    const cards = (scope.get && scope.get('actionCards')) || scope.actionCards;
+    if (!cards || typeof cards.register !== 'function') return;
+    scope.effect(() => cards.register({
+      action: CARD_ACTION,
+      details: cardDetailsSchema,
+      verbs: {
+        approve: { writes: true }, continue: { writes: true }, accept: {}, abort: {},
+        retryMilestone: { writes: true }, recheckProtected: { writes: true },
+      },
+      statusGuidance: 'Boost/Teamwork decision cards: the recorded phase is the user action applied to the run. The user approves or decides; the model must not claim a decision the user did not make.',
+      statusFields: ['runId', 'resultState'],
+      act: async (agent, proposal, verb) => {
+        const d = (proposal && proposal.details) || {};
+        const run = engine.get(d.runId);
+        if (!run) return { status: 'refused', reason: 'unknown' };
+        if (run.sessionId !== agent?.id) return { status: 'refused', reason: 'forbidden' };
+        const live = (ctx.get('agents')?.get?.(agent.id) === agent) && agent?.session?.header?.origin !== 'subagent';
+        if (!live) return { status: 'refused', reason: 'not-live-root' };
+        if (d.decision === 'draft-approval') {
+          if (verb !== 'approve') return { status: 'refused', reason: 'unavailable' };
+          if (!d.promptDraftHash || d.promptDraftHash !== run.promptDraftHash) return { status: 'refused', reason: 'hash-mismatch' };
+        } else if (d.decision === 'human-gate') {
+          if (verb === 'approve') return { status: 'refused', reason: 'unavailable' };
+        } else return { status: 'refused', reason: 'unavailable' };
+        const res = runtime.applyUserDecision(run.id, verb, { promptDraftHash: d.promptDraftHash, via: 'card' });
+        if (!res.ok) return { status: 'refused', reason: res.code || 'unavailable' };
+        const decision = { cardId: proposal.cardId, action: CARD_ACTION, phase: verb, data: { runId: run.id, resultState: res.state || '' } };
+        try { cards.record(agent, decision); } catch (e) { ctx.logger?.warn?.(`[boost-teamwork] record card decision failed: ${e?.message || e}`); }
+        return { status: 'settled', decision };
+      },
+    }), 'boost-teamwork: action card kind');
+  });
+
   // ---------- commands ----------
   ctx.effect(function* () {
     yield ctx.commands.register({
@@ -177,17 +254,16 @@ export function apply(ctx, config = {}) {
         const run = engine.startBoost({ task, sessionId: invocation.agent.id, policy: policyOf() });
         const wakeText = [
           'Boost run started in this session. Follow the Boost orchestrator protocol:',
-          '1) Route the task first (solo | coder | investigator) by calling bt_boost_triage with run_id, route and reasoning. Do not explore or plan before triage.',
-          '2) The host will dispatch the pipeline coordinator and workers; you will be woken to verify each round.',
+          '1) Do not explore or plan before triage. Call bt_boost_triage with run_id, route (solo | coder | investigator) and reasoning.',
+          '2) The host drives the pipeline automatically and will wake you when the report is ready for verification; call bt_boost_verify then.',
+          '3) Do not call orchestration-control tools; human decisions are made in the UI.',
           `run_id: ${run.id}`,
           `Task (verbatim): ${task}`,
         ].join('\n');
         try {
           invocation.agent.followup(createUserMessage({ content: [{ type: 'text', text: wakeText }], source: { kind: 'user' } }));
-        } catch (e) {
-          ctx.logger?.warn?.(`[boost-teamwork] followup after /boost failed: ${e?.message || e}`);
-        }
-        return { kind: 'success', text: `Boost 运行已创建：${run.id}。请告诉我是否继续（路由与派发由插件驱动）。` };
+        } catch (e) { ctx.logger?.warn?.(`[boost-teamwork] followup after /boost failed: ${e?.message || e}`); }
+        return { kind: 'success', text: `Boost 运行已创建：${run.id}。` };
       },
     });
   });
@@ -200,7 +276,6 @@ export function apply(ctx, config = {}) {
       handler(invocation) {
         const raw = invocation.rawInput.trim();
         if (!raw) return { kind: 'error', text: '用法：/teamwork <目标描述>' };
-        // Parse flags here without importing the kernel's ESM-only helpers twice.
         let rest = raw; const flags = { skipInterview: false, mode: undefined, path: undefined }; const errors = [];
         for (;;) {
           const m = /^\[([^\]]+)\]\s*(.*)$/su.exec(rest);
@@ -222,35 +297,53 @@ export function apply(ctx, config = {}) {
           executionPath: flags.path || 'general', skipInterview: flags.skipInterview,
         });
         engine.transition(run.id, { type: 'start', skipInterview: flags.skipInterview });
-        const wakeText = flags.skipInterview
-          ? `Teamwork run ${run.id} started with [skip-interview]. Goal: ${goal}\nCall bt_status with run_id ${run.id} for the next action, then bt_run_action with action=drive to create the Git worktree and start the orchestrator. The interview is skipped; work starts only inside the run's worktree.`
-          : `Teamwork run ${run.id} started. Goal: ${goal}\nFollow the Teamwork Sentinel protocol: conduct the scoping interview (9-step checklist) and write the prompt draft with bt_teamwork_draft; do not spawn any worker before explicit user approval.`;
+        if (flags.skipInterview) {
+          runtime.scheduleKick(run.id);
+          return { kind: 'success', text: `Teamwork 运行已创建：${run.id}（跳过访谈，正在自动创建 worktree 并开始）。` };
+        }
+        const wakeText = [
+          `Teamwork run ${run.id} started. Follow the Teamwork Phase 1 scoping interview protocol:`,
+          'Ask only the genuinely missing high-impact questions (conversation or structured questions), then call bt_teamwork_draft with run_id and the full promptDraft.',
+          'After bt_teamwork_draft returns, end THAT turn with a short summary for the user and exactly ONE fenced action-card block using the returned runId/promptDraftHash (decision "draft-approval").',
+          'The user must click Approve; never claim the user approved. Do not spawn workers before approval.',
+          `run_id: ${run.id}`,
+          `Goal: ${goal}`,
+        ].join('\n');
         try {
           invocation.agent.followup(createUserMessage({ content: [{ type: 'text', text: wakeText }], source: { kind: 'user' } }));
-        } catch (e) {
-          ctx.logger?.warn?.(`[boost-teamwork] followup after /teamwork failed: ${e?.message || e}`);
-        }
-        return { kind: 'success', text: `Teamwork 运行已创建：${run.id}（${flags.skipInterview ? '跳过访谈' : '进入访谈'}）。` };
+        } catch (e) { ctx.logger?.warn?.(`[boost-teamwork] followup after /teamwork failed: ${e?.message || e}`); }
+        return { kind: 'success', text: `Teamwork 运行已创建：${run.id}（进入访谈）。` };
       },
     });
   });
 
-  // ---------- tools ----------
-  const textOut = (label) => ({
+  // ---------- model tools (session-owned, only the four permitted tools) ----------
+  const textOut = () => ({
     schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } },
     render: (_args, value) => [{ type: 'text', text: String(value.text) }],
   });
+  const ownerRun = (runId, exec) => {
+    const run = engine.get(String(runId));
+    const sid = exec?.agent?.id;
+    if (!run) return { error: `unknown run ${String(runId)}` };
+    if (sid && run.sessionId !== sid) return { error: `unknown run ${String(runId)}` };
+    return { run };
+  };
 
   ctx.effect(() => ctx.tools.register({
     name: 'bt_status',
     description: 'Report Boost + Teamwork runs started in this session (state, next action, budgets).',
     parameters: { run_id: { type: 'string', description: 'Optional run id; omit to list runs for this session.' } },
-    output: { ...textOut(), schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } } },
+    output: textOut(),
     async execute(args, exec) {
       const sid = exec.agent?.id;
       let runs;
-      if (args.run_id) runs = [engine.status(args.run_id)].filter(Boolean);
-      else runs = engine.list().filter((r) => !sid || r.sessionId === sid).map((r) => engine.status(r.id));
+      if (args.run_id) {
+        const own = ownerRun(args.run_id, exec);
+        runs = own.run ? [engine.status(own.run.id)].filter(Boolean) : [];
+      } else {
+        runs = engine.list().filter((r) => !sid || r.sessionId === sid).map((r) => engine.status(r.id));
+      }
       const lines = runs.length === 0 ? ['no runs in this session'] : runs.map((r) => JSON.stringify(r));
       lines.unshift(`boost-teamwork v${VERSION} runs=${runs.length}`);
       return { text: lines.join('\n') };
@@ -267,12 +360,13 @@ export function apply(ctx, config = {}) {
     },
     output: textOut(),
     async execute(args, exec) {
-      const run = engine.get(String(args.run_id));
-      if (!run) return { text: `unknown run ${String(args.run_id)}` };
-      const prior = run.state;
-      const st = engine.transition(String(args.run_id), { type: 'route', route: String(args.route), reasoning: String(args.reasoning || '') });
-      const ignored = prior !== 'requested' ? ` (ignored: run is already in state ${prior})` : '';
-      return { text: `route=${st.route} state=${st.state} next=${engine.status(st.id).next}${ignored}` };
+      const own = ownerRun(args.run_id, exec);
+      if (own.error) return { text: own.error };
+      const res = runtime.recordBoostRoute(String(args.run_id), String(args.route), String(args.reasoning || ''), exec.agent);
+      if (!res.ok) return { text: `${res.code}: ${res.message}` };
+      const st = res.run;
+      const ignored = !res.changed ? ` (ignored: run is in state ${res.prior} or route unchanged)` : '';
+      return { text: `route=${st.route} state=${st.state} next=${engine.status(st.id)?.next}${ignored}` };
     },
   }));
 
@@ -287,161 +381,43 @@ export function apply(ctx, config = {}) {
     },
     output: textOut(),
     async execute(args, exec) {
-      const run = engine.get(String(args.run_id));
-      if (!run) return { text: `unknown run ${String(args.run_id)}` };
-      const prior = run.state;
-      const st = engine.transition(String(args.run_id), { type: 'lead_verify', verdict: String(args.verdict), summary: String(args.summary || ''), evidence: [{ summary: String(args.evidence || '') }] });
-      const ignored = prior !== 'verifying' ? ` (ignored: a verdict is only recorded in state verifying; run is in ${prior})` : '';
-      const next = engine.status(st.id).next;
+      const own = ownerRun(args.run_id, exec);
+      if (own.error) return { text: own.error };
+      const res = runtime.recordBoostVerify(String(args.run_id), String(args.verdict), String(args.summary || ''), [{ summary: String(args.evidence || '') }], exec.agent);
+      if (!res.ok) return { text: `${res.code}: ${res.message}` };
+      const st = res.run;
+      const ignored = !res.changed ? ` (ignored: a verdict is only recorded in state verifying; run is in ${res.prior})` : '';
+      const next = engine.status(st.id)?.next;
       return { text: `state=${st.state} humanReason=${st.humanReason || '-'}${ignored}${ignored ? ` next=${next}` : ''}` };
     },
   }));
 
   ctx.effect(() => ctx.tools.register({
-    name: 'bt_run_action',
-    description: 'Control a run: pause (human gate decision continue/abort/accept), or drive the next step.',
-    parameters: {
-      run_id: { type: 'string', required: true, description: 'Run id.' },
-      action: { type: 'string', required: true, enum: ['continue', 'abort', 'accept', 'status', 'drive'], description: 'Decision or query.' },
-      project_root: { type: 'string', description: 'Source Git repository root used to create the run worktree if it does not exist yet (optional; defaults to the calling agent workspace).' },
-    },
-    output: textOut(),
-    async execute(args, exec) {
-      const id = String(args.run_id); const st0 = engine.get(id);
-      if (!st0) return { text: `unknown run ${id}` };
-      if (args.action === 'status') return { text: JSON.stringify(engine.status(id)) };
-      if (args.action === 'drive') {
-        const agent = exec.agent;
-        if (st0.mode === 'teamwork') {
-          const wtError = ensureTeamworkWorktree(st0, agent, args.project_root);
-          if (wtError) return { text: `drive failed: Teamwork requires a Git worktree and none could be created: ${wtError}` };
-          const r = await engine.driveTeamwork(id, {
-            wakeLead: (s, text) => adapter.wakeLead(agent, `${text}\nrun_id: ${s.id}`),
-            notifyHuman: (s, text) => adapter.notifyHuman(agent, `${text}\nrun_id: ${s.id}`),
-            activate: async (s, role, ctxInfo = {}) => {
-              if (!s.worktree?.path) return { activationId: undefined, status: 'error', summary: 'teamwork requires a Git worktree; none exists for this run' };
-              const key = role === 'teamwork_victory_auditor' ? 'victoryAuditor'
-                : role === 'teamwork_reviewer' ? 'reviewer'
-                : role === 'teamwork_challenger' ? 'challenger'
-                : role === 'teamwork_auditor' ? 'auditor'
-                : role === 'teamwork_worker' ? 'worker'
-                : role === 'teamwork_orchestrator' ? 'orchestrator'
-                : role === 'teamwork_explorer' ? 'explorer' : role;
-              const prompt = adapter.promptFor(key) || `Role: ${role}`;
-              const full = `${prompt}\n\n---\nGoal (verbatim):\n${s.goal}\n\nRun context:\n${JSON.stringify(ctxInfo)}`;
-              return adapter.activate({ role, prompt: full, parent: agent, cwd: s.worktree.path, name: activationName(role, ctxInfo.phase || 'step') });
-            },
-          });
-          return { text: JSON.stringify(r) };
-        }
-        const r = await engine.driveBoost(id, {
-          wakeLead: (s, text) => adapter.wakeLead(agent, `${text}\nrun_id: ${s.id}`),
-          notifyHuman: (s, text) => adapter.notifyHuman(agent, `${text}\nrun_id: ${s.id}`),
-          activate: async (s, role, round) => {
-            const prompt = adapter.promptFor(role === 'boost_worker_l0' ? 'workerL0' : role === 'boost_improvement_worker' ? 'improvementWorker' : role === 'boost_investigator_worker' ? 'investigatorWorker' : role === 'boost_falsifier_worker' ? 'falsifierWorker' : 'workerL0') || '';
-            const full = `${prompt}\n\n---\nOriginal task (verbatim):\n${s.task}\n\nPrevious round summary (prior_attempt, for improvement roles):\n${JSON.stringify(s.attempts.slice(-1)[0] || null)}`;
-            return adapter.activate({ role, prompt: full, parent: agent, name: activationName(role, String(round)) });
-          },
-        });
-        return { text: JSON.stringify(r) };
-      }
-      // human decisions for both modes
-      const prior = st0.state;
-      const event = st0.mode === 'boost' ? { type: args.action === 'continue' ? 'human_resume' : 'human_resume', decision: String(args.action) } : { type: 'human_decision', decision: String(args.action) };
-      if (st0.mode === 'boost' && args.action === 'abort') event.type = 'human_resume';
-      const st = engine.transition(id, event);
-      const ignored = prior !== 'awaiting_human' ? ` (ignored: run is in state ${prior}, not awaiting_human)` : '';
-      return { text: `state=${st.state}${ignored}` };
-    },
-  }));
-
-  ctx.effect(() => ctx.tools.register({
     name: 'bt_teamwork_draft',
-    description: 'Submit the Phase 1 prompt draft for approval (Teamwork). No worker can start before approval.',
+    description: 'Submit the Phase 1 prompt draft for approval (Teamwork). No worker can start before the user approves.',
     parameters: {
       run_id: { type: 'string', required: true, description: 'Teamwork run id.' },
       promptDraft: { type: 'string', required: true, description: 'Full prompt draft markdown per the 9-step checklist.' },
     },
     output: textOut(),
-    async execute(args) {
-      const st = engine.transition(String(args.run_id), { type: 'draft_ready', promptDraft: String(args.promptDraft) });
-      return { text: `state=${st.state}` };
-    },
-  }));
-
-  ctx.effect(() => ctx.tools.register({
-    name: 'bt_teamwork_approve',
-    description: 'Approve a Teamwork prompt draft (explicit user approval required), create the run Git worktree (no copy fallback), and start the project orchestrator.',
-    parameters: {
-      run_id: { type: 'string', required: true, description: 'Teamwork run id.' },
-      promptDraft: { type: 'string', description: 'Final spec (optional).' },
-      mode: { type: 'string', enum: ['development', 'demo', 'benchmark'], description: 'Integrity mode override.' },
-      projectRoot: { type: 'string', description: 'Source Git repository root used to create the run worktree (optional; defaults to the calling agent workspace).' },
-    },
-    output: textOut(),
     async execute(args, exec) {
-      const id = String(args.run_id);
-      const run = engine.get(id);
-      if (!run) return { text: `unknown run ${id}` };
-      if (run.mode !== 'teamwork') return { text: `not a teamwork run: ${id}` };
-      if (!['awaiting_approval', 'requested'].includes(run.state)) {
-        return { text: `approve ignored: run is in state ${run.state}, not awaiting_approval` };
-      }
-      let worktree = run.worktree;
-      if (!worktree) {
-        try {
-          worktree = createTeamworkWorktree({
-            repositoryRoot: sourceRepository(exec?.agent, args.projectRoot),
-            runId: id,
-            poolRoot: config.worktreeRoot,
-          });
-        } catch (e) {
-          return { text: `approve failed: Teamwork requires a Git worktree and none could be created: ${e?.message || e}` };
-        }
-      }
-      const st = engine.transition(id, { type: 'approve', promptDraft: args.promptDraft, mode: args.mode, projectRoot: worktree.path, worktree });
-      return { text: `state=${st.state} worktree=${worktree.path} branch=${worktree.branch}${st.protectedFiles ? ` protected=${Object.keys(st.protectedFiles).length}` : ''}` };
+      const own = ownerRun(args.run_id, exec);
+      if (own.error) return { text: own.error };
+      const res = runtime.recordTeamworkDraft(String(args.run_id), String(args.promptDraft), exec.agent);
+      if (!res.ok) return { text: `draft ignored: run is in state ${res.prior} (state must be interviewing or awaiting_approval)` };
+      const runId = res.run.id;
+      const hash = res.hash;
+      const lines = [
+        `state=${res.run.state} promptDraftHash=${hash}`,
+        'Next (required): end this turn now with a short summary of the draft for the user, then exactly ONE fenced action-card block as the final content:',
+        '```action-card',
+        JSON.stringify({ action: CARD_ACTION, title: '<short title in the user\'s language>', brief: '<one short paragraph in the user\'s language>', details: { runId, decision: 'draft-approval', promptDraftHash: hash } }),
+        '```',
+        'The user must click Approve. Do not claim the draft is approved and do not call more tools in this turn.',
+      ];
+      return { text: lines.join('\n') };
     },
   }));
 
-  ctx.effect(() => ctx.tools.register({
-    name: 'bt_teamwork_amend',
-    description: 'Amend the frozen Teamwork specification with a reason. Records the previous draft/hash for audit.',
-    parameters: {
-      run_id: { type: 'string', required: true, description: 'Teamwork run id.' },
-      reason: { type: 'string', required: true, description: 'Why the specification changes (required, non-empty).' },
-      promptDraft: { type: 'string', description: 'New full specification markdown.' },
-      promptDraftHash: { type: 'string', description: 'Or a hash of the new specification.' },
-      affectedMilestones: { type: 'string', description: 'Comma-separated milestone ids affected by the change (optional).' },
-    },
-    output: textOut(),
-    async execute(args) {
-      const affected = typeof args.affectedMilestones === 'string' && args.affectedMilestones.trim()
-        ? args.affectedMilestones.split(',').map((x) => x.trim()).filter(Boolean) : undefined;
-      const st = engine.transition(String(args.run_id), {
-        type: 'amend', reason: String(args.reason), promptDraft: args.promptDraft, promptDraftHash: args.promptDraftHash,
-        ...(affected ? { affectedMilestones: affected } : {}),
-      });
-      return { text: st.amendError ? `amend rejected: ${st.amendError}` : `amended at ${st.revisedAt} count=${(st.amendments || []).length}` };
-    },
-  }));
-
-  ctx.effect(() => ctx.tools.register({
-    name: 'bt_teamwork_event',
-    description: 'Advance a Teamwork run: orchestrator_started, plan, milestone_started, milestone_review, gate_result, milestone_repair_started, successor_started, final_audit.',
-    parameters: {
-      run_id: { type: 'string', required: true, description: 'Teamwork run id.' },
-      event: { type: 'string', required: true, description: 'Event name.' },
-      payload: { type: 'string', description: 'JSON payload for the event (e.g. {"milestones":[...]}).' },
-    },
-    output: textOut(),
-    async execute(args) {
-      let payload = {};
-      try { payload = args.payload ? JSON.parse(String(args.payload)) : {}; } catch (e) { return { text: `invalid payload JSON: ${e.message}` }; }
-      const st = engine.transition(String(args.run_id), { ...payload, type: String(args.event) });
-      return { text: JSON.stringify({ state: st.state, planErrors: st.planErrors, milestone: st.milestones?.find((m) => m.id === payload.id)?.state }) };
-    },
-  }));
-
-  ctx.logger?.info?.(`[boost-teamwork] commands+tools registered`);
+  ctx.logger?.info?.(`[boost-teamwork] commands + 4 tools registered`);
 }
