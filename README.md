@@ -1,41 +1,22 @@
 # Boost + Teamwork（DSH 插件）
 
-为 DeepSeek Harness 提供两条多智能体编排主线：
+为 DeepSeek Harness 提供两个命令：
 
-- `/boost <任务>`：先由 lead 模型选择路由（solo / coder / investigator），再走“实现 → 对抗式改进 → 独立复核”流水线。
-- `/teamwork <目标>`：访谈 → 规格审批 → **Git worktree 隔离**下的里程碑计划、worker 实现、多角度门禁与返工，最后经终局独立审计。
+- `/boost <任务>`：深度推理流水线（实现 → 对抗式改进 → 独立复核）。
+- `/teamwork <目标>`：范围访谈（或 `[skip-interview]`）→ 独立的里程碑执行（Git worktree 隔离）→ 多角度门禁 → 终局独立审计。
 
-## 状态
+## 交互（对话优先）
 
-- 宿主：DeepSeek Harness `0.4.0-rc.1`（`engines.dsh` 约束 `>=0.4.0-rc.1 <0.4.1`）。
-- 测试：`node --test tests/*.test.mjs` → 53 项通过。
-- 真实模型：Boost 已完整跑通 `coder → round0 → improvement → verifying → completed`（`boost-129c30cd`）；Teamwork 已跑通 worktree 创建、orchestrator 计划、worker 实现与门禁裁决（`teamwork-00f53bc1`）。
-- 验证记录见 [docs/real-model-e2e.md](docs/real-model-e2e.md)、[docs/worktree-isolation.md](docs/worktree-isolation.md)。
-- 反重力 Boost / Teamwork 实现解析（提示词对齐依据）：[docs/antigravity-analysis.md](docs/antigravity-analysis.md)。
+- **运行条**（会话输入框上方）：只显示当前会话未结束的运行，等待你处理的状态置顶，带进度、状态与可执行动作。
+- **决策卡**（DSH 原生 Action Card）：Teamwork 草案批准、里程碑人工门、异常恢复、Boost 人工门；卡片由 lead 的回答产生，按钮由插件按 Host 的当前运行状态渲染，**只有用户在卡片或面板上点击才能生效**。
+- **运行面板**（侧栏「Boost + Teamwork」）：等待我处理 / 进行中 / 已结束分组；详情包含阶段时间线、里程碑、每轮门禁的角色/裁决/findings/evidence、预算、worktree 与规格草案。
+- 状态通过认证的 `GET /api/boost-teamwork/state` 与 SSE `GET /api/boost-teamwork/events` 实时更新；运行条/面板按钮走 `POST /api/boost-teamwork/actions`，与决策卡共用同一个 Host 用户动作方法。
+- 审批后由 Host 的 AutoRunner 串行自动推进；关键节点（计划就绪、里程碑通过、进入返工、终审结束、人工门）由 lead 给出一句简短说明，不做周期播报。
 
-## 命令
+## 模型工具
 
-| 命令 | 说明 |
-|---|---|
-| `/boost <任务>` | 创建 Boost 运行并唤醒 lead 模型做 triage |
-| `/teamwork [flags] <目标>` | 创建 Teamwork 运行（默认先访谈） |
+`bt_status`、`bt_boost_triage`、`bt_boost_verify`、`bt_teamwork_draft`。批准、继续/接受/终止、重试里程碑、受保护文件重新校验等用户专属动作**不在模型工具中**，模型不能代批或伪造权威事件。
 
-`/teamwork` 支持 `[skip-interview]`、`[mode=development\|demo\|benchmark]`、`[path=general\|focused]`。
+设计规格见 [docs/specs/2026-12-30-boost-teamwork-ui-interaction.md](docs/specs/2026-12-30-boost-teamwork-ui-interaction.md)，实现验证记录见 [docs/ui-interaction-verification.md](docs/ui-interaction-verification.md)。
 
-## 工具
-
-`bt_status`、`bt_boost_triage`、`bt_boost_verify`、`bt_run_action`、`bt_teamwork_draft`、`bt_teamwork_approve`、`bt_teamwork_amend`、`bt_teamwork_event`。
-
-## 文档
-
-- 架构、来源与经验：[docs/architecture.md](docs/architecture.md)
-- 反重力实现解析：[docs/antigravity-analysis.md](docs/antigravity-analysis.md)
-- 使用说明：[docs/DETAIL.md](docs/DETAIL.md)
-- 设计规格：[docs/specs/2026-12-29-boost-teamwork.md](docs/specs/2026-12-29-boost-teamwork.md)
-- 隔离实现：[docs/worktree-isolation.md](docs/worktree-isolation.md)
-- 真实模型验证：[docs/real-model-e2e.md](docs/real-model-e2e.md)
-- 决策与调研：[docs/reference-strategy.md](docs/reference-strategy.md)、[docs/teamwork-reference-survey.md](docs/teamwork-reference-survey.md)、[docs/optimization-plan.md](docs/optimization-plan.md)
-
-## 许可与第三方声明
-
-MIT。角色提示词按 Antigravity 公开文档与本机安装的行为观察用自有措辞编写；早期蓝本的历史声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+许可：MIT。
