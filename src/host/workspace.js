@@ -1,5 +1,6 @@
-// Teamwork isolated project directory + artifact bus (spec §6).
-// Default location: sibling of the plugin repo / configured root: E:\Workspace\Developing\teamwork_projects\<slug>.
+// Teamwork artifact bus + frozen-file hashing.
+// Isolation is Git-worktree only (see ./worktree.js); this module no longer
+// copies project directories.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -15,20 +16,10 @@ export function slugify(name) {
 }
 
 /**
- * Create an isolated working copy of `sourceRepo` under `rootDir/<slug>`.
- * - source is a directory (may or may not be a git repo): files are copied (excluding node_modules/.git);
- *   if the source is a git repo, `.git` is copied too so history/branches work in the copy.
- * - returns { root, git, dirs } or throws when the target already exists (never overwrites).
+ * Create the `.agents/teamwork/` artifact bus directories under `root`.
+ * Returns the `dirs` map consumed by writeRunArtifacts/appendDispatch.
  */
-export function createProjectWorkspace({ rootDir, slug, sourceRepo }) {
-  const root = path.join(rootDir, slug);
-  if (fs.existsSync(root)) throw new Error(`teamwork project directory already exists: ${root}`);
-  fs.mkdirSync(root, { recursive: true });
-  let git = false;
-  if (sourceRepo && fs.existsSync(sourceRepo)) {
-    copyTree(sourceRepo, root);
-    git = fs.existsSync(path.join(root, '.git'));
-  }
+export function ensureArtifactDirs(root) {
   const tw = path.join(root, '.agents', 'teamwork');
   const dirs = { tw };
   for (const [k, rel] of Object.entries({
@@ -38,23 +29,7 @@ export function createProjectWorkspace({ rootDir, slug, sourceRepo }) {
     dirs[k] = path.join(tw, rel);
     fs.mkdirSync(dirs[k], { recursive: true });
   }
-  // Keep coordination metadata out of git diffs without touching tracked .gitignore.
-  const exclude = path.join(root, '.git', 'info', 'exclude');
-  if (git && fs.existsSync(path.join(root, '.git', 'info'))) {
-    const line = '.agents/teamwork/';
-    const cur = fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : '';
-    if (!cur.split(/\r?\n/).includes(line)) fs.writeFileSync(exclude, (cur ? cur.replace(/\s*$/, '\n') : '') + line + '\n', 'utf8');
-  }
-  return { root, git, tw, dirs };
-}
-
-function copyTree(src, dest) {
-  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
-    if (e.name === 'node_modules') continue;
-    const s = path.join(src, e.name); const d = path.join(dest, e.name);
-    if (e.isDirectory()) { fs.mkdirSync(d, { recursive: true }); copyTree(s, d); }
-    else if (e.isFile()) fs.copyFileSync(s, d);
-  }
+  return dirs;
 }
 
 /** Write the artifact bus files for a run. Returns paths. */

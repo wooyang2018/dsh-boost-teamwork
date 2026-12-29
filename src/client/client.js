@@ -58,6 +58,7 @@ window.__ModuleLoader__.load({
           : h('div', { style: { marginTop: '6px' } },
               h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary, #666)' } },
                 'path=' + (d.executionPath || 'general') + ' mode=' + (d.integrityMode || 'development') + ' gen=' + (d.generation || 0) + ' spawn=' + (d.spawnCount || 0) + '/' + ' activations=' + (d.activations || 0)),
+              d.worktree ? h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, #888)' } }, 'worktree: ' + d.worktree.branch + ' @ ' + d.worktree.path) : null,
               ...(d.milestones || []).map((m) => h('div', { key: m.id, style: S.milestone },
                 h('span', { style: S.dot(m.state) }), h('span', { style: { minWidth: '60px' } }, m.id), h('span', null, m.title), h('span', { style: { color: 'var(--dsw-alias-label-secondary, #888)' } }, m.state))),
               d.humanReason ? h('div', { style: { fontSize: '12px', color: 'var(--dsw-alias-status-warning, #c80)' } }, 'needs human: ' + d.humanReason) : null)

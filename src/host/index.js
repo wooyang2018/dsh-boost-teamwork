@@ -6,6 +6,7 @@ import { Orchestrator } from './engine.js';
 import { createUserMessage } from './message.js';
 import { HostAdapter, READ_ONLY_DENY_TOOLS, isReadOnlyDispatch } from './adapter.js';
 import { snapshotProtected } from '../kernel/contract.js';
+import { createTeamworkWorktree } from './worktree.js';
 
 export const name = 'boost-teamwork';
 export const inject = ['commands', 'tools', 'sessionProjections'];
@@ -36,9 +37,14 @@ const ROLE_ALIAS = {
 };
 const PHASE_ALIAS = { plan: 'plan', implement: 'impl', repair: 'repair', handoff: 'handoff', 'plan-successor': 'succ' };
 
+let nonceCounter = 0;
 /** Short lowercase base36 nonce so a retried/resumed activation never reuses a name. */
 function freshNonce() {
-  return (Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 4)).toLowerCase();
+  nonceCounter = (nonceCounter + 1) % 46656; // 36^3
+  const time = Date.now().toString(36).slice(-4);
+  const seq = nonceCounter.toString(36).padStart(3, '0');
+  const salt = Math.random().toString(36).slice(2, 3);
+  return (time + seq + salt).toLowerCase();
 }
 
 /**
@@ -50,7 +56,7 @@ function freshNonce() {
 export function activationName(role, tag = '', nonce = freshNonce()) {
   const alias = ROLE_ALIAS[role] || String(role).replace(/_/g, '-');
   const tagShort = PHASE_ALIAS[tag] || String(tag).replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 6);
-  const n = String(nonce).replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 6) || freshNonce();
+  const n = String(nonce).replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 8) || freshNonce();
   let name = [alias, n, tagShort].filter(Boolean).join('-');
   name = name.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '');
   if (!/^[a-z]/.test(name)) name = `bt-${name}`;
@@ -75,6 +81,35 @@ export function apply(ctx, config = {}) {
   const engine = new Orchestrator({ stateDir });
   const adapter = new HostAdapter(ctx, { provider: config.subagentProvider || 'spawn', roles: config.roles || {} });
   ctx.effect(() => () => engine.dispose());
+
+  // Source Git repository for a Teamwork run's worktree: explicit tool argument,
+  // else the calling agent's current working directory, else the Host process cwd.
+  const sourceRepository = (agent, explicit) => {
+    if (explicit) return explicit;
+    try {
+      const wd = ctx.get('workingDirectory');
+      const p = wd?.get?.(agent?.session);
+      if (p) return p;
+    } catch { /* service unavailable */ }
+    return agent?.session?.header?.cwd || process.cwd();
+  };
+  // Lazily create the run's Git worktree (used by the [skip-interview] path, where the
+  // run starts already approved). Returns undefined on success, or an error message.
+  const ensureTeamworkWorktree = (run, agent, explicitRepo) => {
+    if (run.worktree?.path) return undefined;
+    if (['requested', 'interviewing', 'awaiting_approval', 'completed', 'aborted'].includes(run.state)) return undefined;
+    try {
+      const worktree = createTeamworkWorktree({
+        repositoryRoot: sourceRepository(agent, explicitRepo),
+        runId: run.id,
+        poolRoot: config.worktreeRoot,
+      });
+      engine.transition(run.id, { type: 'worktree_ready', worktree });
+      return undefined;
+    } catch (e) {
+      return e?.message || String(e);
+    }
+  };
   // Authenticated read-only state route for the browser half (same-origin cookie session).
   try {
     ctx.inject(['webServer'], (childCtx) => {
@@ -268,6 +303,7 @@ export function apply(ctx, config = {}) {
     parameters: {
       run_id: { type: 'string', required: true, description: 'Run id.' },
       action: { type: 'string', required: true, enum: ['continue', 'abort', 'accept', 'status', 'drive'], description: 'Decision or query.' },
+      project_root: { type: 'string', description: 'Source Git repository root used to create the run worktree if it does not exist yet (optional; defaults to the calling agent workspace).' },
     },
     output: textOut(),
     async execute(args, exec) {
@@ -277,10 +313,13 @@ export function apply(ctx, config = {}) {
       if (args.action === 'drive') {
         const agent = exec.agent;
         if (st0.mode === 'teamwork') {
+          const wtError = ensureTeamworkWorktree(st0, agent, args.project_root);
+          if (wtError) return { text: `drive failed: Teamwork requires a Git worktree and none could be created: ${wtError}` };
           const r = await engine.driveTeamwork(id, {
             wakeLead: (s, text) => adapter.wakeLead(agent, `${text}\nrun_id: ${s.id}`),
             notifyHuman: (s, text) => adapter.notifyHuman(agent, `${text}\nrun_id: ${s.id}`),
             activate: async (s, role, ctxInfo = {}) => {
+              if (!s.worktree?.path) return { activationId: undefined, status: 'error', summary: 'teamwork requires a Git worktree; none exists for this run' };
               const key = role === 'teamwork_victory_auditor' ? 'victoryAuditor'
                 : role === 'teamwork_reviewer' ? 'reviewer'
                 : role === 'teamwork_challenger' ? 'challenger'
@@ -290,7 +329,7 @@ export function apply(ctx, config = {}) {
                 : role === 'teamwork_explorer' ? 'explorer' : role;
               const prompt = adapter.promptFor(key) || `Role: ${role}`;
               const full = `${prompt}\n\n---\nGoal (verbatim):\n${s.goal}\n\nRun context:\n${JSON.stringify(ctxInfo)}`;
-              return adapter.activate({ role, prompt: full, parent: agent, name: activationName(role, ctxInfo.phase || 'step') });
+              return adapter.activate({ role, prompt: full, parent: agent, cwd: s.worktree.path, name: activationName(role, ctxInfo.phase || 'step') });
             },
           });
           return { text: JSON.stringify(r) };
@@ -332,17 +371,36 @@ export function apply(ctx, config = {}) {
 
   ctx.effect(() => ctx.tools.register({
     name: 'bt_teamwork_approve',
-    description: 'Approve a Teamwork prompt draft (explicit user approval required) and start the project orchestrator.',
+    description: 'Approve a Teamwork prompt draft (explicit user approval required), create the run Git worktree (no copy fallback), and start the project orchestrator.',
     parameters: {
       run_id: { type: 'string', required: true, description: 'Teamwork run id.' },
       promptDraft: { type: 'string', description: 'Final spec (optional).' },
       mode: { type: 'string', enum: ['development', 'demo', 'benchmark'], description: 'Integrity mode override.' },
-      projectRoot: { type: 'string', description: 'Absolute workspace root used for the protected-tests snapshot (optional).' },
+      projectRoot: { type: 'string', description: 'Source Git repository root used to create the run worktree (optional; defaults to the calling agent workspace).' },
     },
     output: textOut(),
-    async execute(args) {
-      const st = engine.transition(String(args.run_id), { type: 'approve', promptDraft: args.promptDraft, mode: args.mode, projectRoot: args.projectRoot });
-      return { text: `state=${st.state}${st.protectedFiles ? ` protected=${Object.keys(st.protectedFiles).length}` : ''}` };
+    async execute(args, exec) {
+      const id = String(args.run_id);
+      const run = engine.get(id);
+      if (!run) return { text: `unknown run ${id}` };
+      if (run.mode !== 'teamwork') return { text: `not a teamwork run: ${id}` };
+      if (!['awaiting_approval', 'requested'].includes(run.state)) {
+        return { text: `approve ignored: run is in state ${run.state}, not awaiting_approval` };
+      }
+      let worktree = run.worktree;
+      if (!worktree) {
+        try {
+          worktree = createTeamworkWorktree({
+            repositoryRoot: sourceRepository(exec?.agent, args.projectRoot),
+            runId: id,
+            poolRoot: config.worktreeRoot,
+          });
+        } catch (e) {
+          return { text: `approve failed: Teamwork requires a Git worktree and none could be created: ${e?.message || e}` };
+        }
+      }
+      const st = engine.transition(id, { type: 'approve', promptDraft: args.promptDraft, mode: args.mode, projectRoot: worktree.path, worktree });
+      return { text: `state=${st.state} worktree=${worktree.path} branch=${worktree.branch}${st.protectedFiles ? ` protected=${Object.keys(st.protectedFiles).length}` : ''}` };
     },
   }));
 

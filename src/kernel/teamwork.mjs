@@ -36,6 +36,7 @@ export function createTeamworkRun({ id, goal, sessionId, policy = {}, mode = 'de
     promptDraft: null,         // approved spec markdown
     promptDraftHash: null,     // sha256 of the frozen prompt draft (set on approve)
     approvedAt: null,
+    worktree: null,            // { path, branch, baseCommit, repositoryRoot } — Git worktree isolation (no copy fallback)
     generation: 0,             // orchestrator generation (0 = not started)
     spawnCount: 0,             // activations in the current orchestrator generation
     activations: 0,            // total activations across the run
@@ -153,6 +154,14 @@ export function reduceTeamwork(state, event) {
       if (event.promptDraftHash) s.promptDraftHash = event.promptDraftHash;
       if (event.mode) s.integrityMode = event.mode;
       if (event.path) s.executionPath = event.path;
+      if (event.worktree) s.worktree = event.worktree;
+      return stamp(s);
+    }
+    case 'worktree_ready': {
+      // Record the run's Git worktree. Allowed once the run may start work (after approval,
+      // or after a [skip-interview] start); never before approval or after a terminal state.
+      if (['requested', 'interviewing', 'awaiting_approval', 'completed', 'aborted'].includes(s.state)) return s;
+      if (event.worktree) s.worktree = event.worktree;
       return stamp(s);
     }
     case 'amend': {

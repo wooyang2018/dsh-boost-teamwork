@@ -116,12 +116,19 @@ export class Orchestrator {
     const state = this.runs.get(id);
     const journal = this.journals.get(id);
     if (!state || !journal) throw new Error(`unknown run ${id}`);
-    // Teamwork: snapshot protected test/config files once the spec is approved.
-    if (state.mode === 'teamwork' && event.type === 'approve' && event.projectRoot) {
-      const snap = snapshotProtected(event.projectRoot);
-      journal.append({ type: 'protected_snapshot', files: snap.files, root: event.projectRoot });
+    // Teamwork: snapshot protected test/config files once the spec is approved (or the
+    // run's Git worktree is created later, e.g. after a [skip-interview] start), rooted
+    // at the run's isolated worktree checkout.
+    const acceptsWorktree = state.mode === 'teamwork' && !state.worktree && !state.protectedFiles
+      && ((event.type === 'approve' && ['awaiting_approval', 'requested', 'approved'].includes(state.state))
+        || (event.type === 'worktree_ready' && !['requested', 'interviewing', 'awaiting_approval', 'completed', 'aborted'].includes(state.state)));
+    const snapRoot = !acceptsWorktree ? undefined
+      : event.type === 'approve' ? (event.worktree?.path || event.projectRoot) : event.worktree?.path;
+    if (snapRoot && !state.protectedFiles) {
+      const snap = snapshotProtected(snapRoot);
+      journal.append({ type: 'protected_snapshot', files: snap.files, root: snapRoot });
       state.protectedFiles = snap.files;
-      state.protectedRoot = event.projectRoot;
+      state.protectedRoot = snapRoot;
     }
     journal.append(event);
     if (state.mode === 'boost') reduceBoost(state, event);
@@ -207,7 +214,7 @@ export class Orchestrator {
       sessionId: s.sessionId,
       detail: s.mode === 'boost'
         ? { route: s.route, round: s.round, improvements: s.improvements, activations: s.activations, humanReason: s.humanReason }
-        : { integrityMode: s.integrityMode, executionPath: s.executionPath, generation: s.generation, spawnCount: s.spawnCount, activations: s.activations, milestones: s.milestones.map((m) => ({ id: m.id, title: m.title, state: m.state })), humanReason: s.humanReason },
+        : { integrityMode: s.integrityMode, executionPath: s.executionPath, generation: s.generation, spawnCount: s.spawnCount, activations: s.activations, milestones: s.milestones.map((m) => ({ id: m.id, title: m.title, state: m.state })), humanReason: s.humanReason, worktree: s.worktree ? { path: s.worktree.path, branch: s.worktree.branch } : null },
       nextAction: next,
     };
   }
