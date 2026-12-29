@@ -87,29 +87,31 @@ DSH 要求子代理名为 1–32 个小写字母/数字/连字符、字母开头
 
 宿主通过 `ctx.inject(['webServer'], …)` 延迟绑定后注册 `GET /api/boost-teamwork/state`（同源校验、`cache-control: no-store`）。客户端每 3 秒轮询并在侧栏主面板与 composer dock 渲染 run 卡片（状态、`next`、路径/模式/代数/激活数、里程碑、worktree 分支与路径、人工门原因）。只读，不提供按钮操作。
 
-## 5. 每一部分借鉴了哪些项目
+## 5. 每一部分借鉴了哪些项目（已收敛）
 
-### 5.1 直接蓝本（实际改写或按行为实现）
+> 2026-12-30 收敛：本插件的**唯一行为与提示词依据是反重力（Antigravity）官方实现**，宿主只依赖 DSH 原生 API，其余是我们自己的最小实现。此前调研过的 GitHub 项目只保留在调研文档里作背景，不再是设计依据。
 
-| 部分 | 来源 | 借鉴的具体内容 | 未照搬的部分 |
-|---|---|---|---|
-| 提示词蓝本（Boost 管线角色、Teamwork 访谈清单与角色结构） | [`Rea1Felix/agy-skills`](https://github.com/Rea1Felix/agy-skills)（MIT，署名在 `THIRD_PARTY_NOTICES.md`） | Boost 三角色/两种管线结构、Teamwork 9 步访谈清单与 `prompt_draft.md` 概念、角色划分 | 旧版 Succession 阈值 16、旧版 5 段报告结构、旧版角色数量 |
-| 行为规格（Boost 路由、Teamwork 流程、Victory Auditor 三阶段、Succession 32、5 段改进报告、Reminder 只保留 `prompt_draft.md`） | Google Antigravity 公开文档 + 本机 2.35.0 `language_server.exe` 内置文本（只读提取对照，见 [antigravity-sync-2026-12-24.md](antigravity-sync-2026-12-24.md)） | 规则与阈值；以自有措辞写入提示词与内核默认值 | 不复制 Google 专有提示词原文；不实现 83 个 `teamwork_*` 角色与 Pipeline / Swarm 全量 |
+### 5.1 三个来源
 
-### 5.2 工程实践来源（只吸收思路，没有引用其代码）
+| 层 | 来源 | 内容 |
+|---|---|---|
+| 行为、流程、角色、门禁、报告格式 | Antigravity 公开文档 + 本机 2.35.0 安装的 `language_server.exe` 内置提示词（只读提取，见 [antigravity-analysis.md](antigravity-analysis.md)） | Boost：Solo/Delegation（DeepCoder / DeepInvestigator）、No Pre-work、coordinator → worker → improvement → 独立复核、五段改进报告、Succession 32；Teamwork：Sentinel 四件事、Task Interview + `[skip-interview]`、Interviewer 九步 Prompt Crafting、Orchestrator 三阶段 SWE 循环（Spec → Implement/Test → Gate 1 与 Gate 2 并行）、最多 32 轮修复、Gate 1 test writer 跑规范 build/test、Gate 2 reviewer/challenger 分片、Victory Auditor 三阶段 |
+| 宿主接入 | DeepSeek Harness `0.4.0-rc.1` 原生 API（见 [s0-findings.md](s0-findings.md)） | `ctx.inject` / `ctx.effect`、命令与工具注册、`subagents.startActivation`、`agent.followup`、`tools.restrict` / `tools.guard`、客户端 slots、`webServer.register`；worktree 由自建 `git worktree add` 实现（不依赖实验包） |
+| 本插件自有 | 本仓库 | 纯函数状态机、每 run 的 JSONL 哈希链日志与重启回放、扁平 host driver、worktree-only 隔离、受保护测试快照与三态裁决、证据绑定（`seq` + `cmd` + `exitCode` + `stdoutSha256`）、人工门与硬预算、只读 UI 面板 |
 
-| 部分 | 来源项目 | 借鉴的机制 | 没有采用 |
-|---|---|---|---|
-| 验收契约、受保护测试、三态裁决 | [`Enderfga/claw-orchestrator`](https://github.com/Enderfga/claw-orchestrator)（MIT） | “verdicts the agent cannot write”：契约不由 agent 写；`protected-tests` 字节比对；`verified / refuted / unverified` 三态 | canary 必败测试、树摘要失效、独立 evidence bundle 落盘、`maxBudgetUsd` |
-| 证据格式（`cmd + exitCode + stdoutSha256`）与运行时拥有的 DAG/哈希链 | [`aditya0si/OpenCode-Team`](https://github.com/aditya0si/OpenCode-Team)、[`sorcnr/opencode-teamwork-v2`](https://github.com/sorcnr/opencode-teamwork-v2)（MIT） | 门禁证据必须含真实退出码与 stdout 摘要、证据可追溯到已记录工具结果；运行时拥有状态机与证据 | 它们的源码、SQLite、`teamwork_cost` 等具体实现 |
-| `amend` 受控修订、SHA-256 锁定需求、人工门、不自动合并 | [`wanglongan587/teamwork-engine`](https://github.com/wanglongan587/teamwork-engine)（许可待核实，只作思路参考） | `amend` 记录前值/理由/时间；`promptDraftHash`；`reviewGate: human\|auto` 与里程碑人工门；不自动合并/清理 | 每个里程碑都新起 orchestrator（我们改为代数/继任者机制）；未使用其代码 |
-| 隔离工作区在仓库外、运行时只读强制 | [`sorcnr/opencode-teamwork-v2`](https://github.com/sorcnr/opencode-teamwork-v2)、[`wanglongan587/teamwork-engine`](https://github.com/wanglongan587/teamwork-engine) | out-of-repo worktree 思路；`permission.evaluate` 式代码层只读强制 | DSH 实验性 `worktrees` 服务（改用自建 `git worktree add`）；`permission.evaluate` 原实现（改用 DSH `tools.restrict` + `tools.guard`） |
-| 总尝试额度而非逐步确认 | [`yzu883n/teamwork-dsh`](https://github.com/yzu883n/teamwork-dsh)（MIT） | `maxModelAttempts` 全局额度的思路 → `maxActivations` / `maxActivationsPerRun` | 每 Attempt 独立 SDK 进程、SQLite 状态、幂等命令/outbox/SSE（我们直接用 DSH 会话与 JSONL 日志） |
-| 严格文件所有权、升级熔断、清晰流程与上下文卫生 | [`kaankimyager/antigravity-xteam`](https://github.com/kaankimyager/antigravity-xteam)（MIT）、[`toonight/get-shit-done-for-antigravity`](https://github.com/toonight/get-shit-done-for-antigravity)（MIT） | 里程碑独占 `ownedFiles` 与 DAG 校验；2 轮熔断 → 预算上限 + 人工门；规范/计划/进度文档分离 | 配额感知多模型池、0-Token Static Gate、原子提交、`gsd-verifier` 流程（未实现） |
-| DSH 宿主扩展方式 | DeepSeek Harness `0.4.0-rc.1` 自身 API（见 [s0-findings.md](s0-findings.md)） | `inject` / `ctx.inject`、`ctx.effect`、命令与工具注册、`subagents.startActivation`、`agent.followup`、`tools.restrict` / `tools.guard`、客户端 slots、`webServer.register` | 无（宿主 API，不是第三方项目） |
-| worktree 服务是否采用 DSH 实验包的判断依据 | [`@deepseek-ai/dsh-experimental-worktree`](worktrees-research.md) 调研 | 默认池位置、分支语义、depth 上限、`create` 会切换调用者会话目录等事实 | 不依赖实验包：自建 `git worktree add`，不切换父会话目录，base/web profile 也能运行 |
+### 5.2 与官方不同的选择性取舍
 
-> 说明：调研文档中的 `teamwork-dsh`、`antigravity-xteam`、`get-shit-done-for-antigravity`、`devchain` 等只作为取舍依据；是否落地以源码与测试为准，未落地的条目已在表中标明“没有采用”。
+- 官方 coordinator / orchestrator 自己再 spawn 子代理；DSH 子代理有深度上限，改为 **host 扁平调度**：orchestrator 输出 JSON 里程碑计划，门禁角色输出 JSON 裁决。
+- 官方默认 `Workspace=inherit` 共享工作区；按用户要求 Teamwork 改为**仅 Git worktree**，Boost 仍在会话工作区。
+- 官方 Teamwork 有 6 条路由（文档评审、Lean 4、数学证明、大团队、代码库优化、General）；本插件只做 General 类（加 `focused` 质量分层），其余明确不支持。
+- 官方 General 路径由 Gate 1/2 验收、不另派 Victory Auditor；本插件保留零共享上下文的终局审计。
+- 官方靠 `ORIGINAL_REQUEST.md` / `SPEC.md` / `PROGRESS.md` 等文件与对话恢复；本插件另有哈希链日志与状态机回放。
+- 官方提示词包含 "system prompt protection"（拒绝透露内部提示词的套话）；本插件提示词是自有文本，不需要也不采用该段。
+
+### 5.3 历史调研（非设计依据）
+
+- 早期工程实践调研（`claw-orchestrator`、`OpenCode-Team`、`teamwork-dsh`、`teamwork-engine`、`antigravity-xteam`、`agy-skills` 等）记录在 [reference-strategy.md](reference-strategy.md)、[teamwork-reference-survey.md](teamwork-reference-survey.md)、[optimization-plan.md](optimization-plan.md)；自 2026-12-30 起不再作为实现蓝图，仅作背景资料。
+- 早期提示词曾改编自 `Rea1Felix/agy-skills`（MIT），2026-12-30 已按反重力行为重写；历史声明保留在 `THIRD_PARTY_NOTICES.md`。
 
 ## 6. 沉淀的经验
 
@@ -136,7 +138,7 @@ DSH 要求子代理名为 1–32 个小写字母/数字/连字符、字母开头
 
 ## 8. 现状与边界
 
-- 测试：`node --test tests/*.test.mjs` → 53 项通过；覆盖内核、引擎恢复、Teamwork 合成 adapter 全流程、受保护测试、只读守卫、适配器、worktree 与产物总线。
+- 测试：`node --test tests/*.test.mjs` → 59 项（含并发开发中的 UI 测试；本轮提示词/文档改动与此无关，见工作区状态）；覆盖内核、引擎恢复、Teamwork 合成 adapter 全流程、受保护测试、只读守卫、适配器、worktree 与产物总线。
 - 真实模型验证（`bt-e2e` profile，`tt-switch-cac3a37f-…` + `deepseek-v4.1-flash`）：Boost solo、coder round0、**完整闭环至 `completed`**（`boost-129c30cd`，含 `boost_improvement_worker` 完成 → `verifying` → pass）；Teamwork 跑到 orchestrator 计划、worker 实现与门禁裁决（`teamwork-00f53bc1`，M1 `needs_revision`），未继续到最终审计。详见 [real-model-e2e.md](real-model-e2e.md) 与 [worktree-isolation.md](worktree-isolation.md)。
 - UI：隔离 web 实例实测侧栏图标、主面板渲染 run 卡片；截图见 `docs/screenshots/orchestration-panel.png`。
 - 已知未完成或留待决策：Teamwork 真实模型全流程到 `completed`；`drive` 仍为拉式且主要是手动/模型触发；人工门决定对模型开放；被忽略事件仍入 journal；`.agents/teamwork/` 产物总线目前只创建目录与排除规则，宿主未自动写入内容；未实现 canary / 树摘要失效 / 每里程碑 fresh orchestrator；Boost 不创建 worktree。
@@ -144,6 +146,7 @@ DSH 要求子代理名为 1–32 个小写字母/数字/连字符、字母开头
 ## 9. 进一步阅读
 
 - 使用说明与限制：[DETAIL.md](DETAIL.md)
+- 反重力 Boost / Teamwork 实现解析：[antigravity-analysis.md](antigravity-analysis.md)
 - 设计规格：[specs/2026-12-29-boost-teamwork.md](specs/2026-12-29-boost-teamwork.md)
 - 决策与调研：[reference-strategy.md](reference-strategy.md)、[teamwork-reference-survey.md](teamwork-reference-survey.md)、[optimization-plan.md](optimization-plan.md)、[antigravity-sync-2026-12-24.md](antigravity-sync-2026-12-24.md)
 - 隔离与验证：[worktree-isolation.md](worktree-isolation.md)、[worktrees-research.md](worktrees-research.md)、[real-model-e2e.md](real-model-e2e.md)

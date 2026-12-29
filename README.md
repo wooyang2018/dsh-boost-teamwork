@@ -11,6 +11,7 @@
 - 测试：`node --test tests/*.test.mjs` → 53 项通过。
 - 真实模型：Boost 已完整跑通 `coder → round0 → improvement → verifying → completed`（`boost-129c30cd`）；Teamwork 已跑通 worktree 创建、orchestrator 计划、worker 实现与门禁裁决（`teamwork-00f53bc1`）。
 - 验证记录见 [docs/real-model-e2e.md](docs/real-model-e2e.md)、[docs/worktree-isolation.md](docs/worktree-isolation.md)。
+- 反重力 Boost / Teamwork 实现解析（提示词对齐依据）：[docs/antigravity-analysis.md](docs/antigravity-analysis.md)。
 
 ## 命令
 
@@ -28,6 +29,7 @@
 ## 文档
 
 - 架构、来源与经验：[docs/architecture.md](docs/architecture.md)
+- 反重力实现解析：[docs/antigravity-analysis.md](docs/antigravity-analysis.md)
 - 使用说明：[docs/DETAIL.md](docs/DETAIL.md)
 - 设计规格：[docs/specs/2026-12-29-boost-teamwork.md](docs/specs/2026-12-29-boost-teamwork.md)
 - 隔离实现：[docs/worktree-isolation.md](docs/worktree-isolation.md)
@@ -36,4 +38,4 @@
 
 ## 许可与第三方声明
 
-MIT。提示词蓝本改编自 `Rea1Felix/agy-skills`（MIT），详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+MIT。角色提示词按 Antigravity 公开文档与本机安装的行为观察用自有措辞编写；早期蓝本的历史声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

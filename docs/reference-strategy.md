@@ -1,5 +1,7 @@
 # 参考策略决策：官方原版 vs. 优质 GitHub 项目
 
+> **2026-12-30 收敛**：设计与提示词的唯一一手依据是反重力官方实现（见 [antigravity-analysis.md](antigravity-analysis.md)）。本文中的其他 GitHub 项目仅为早期调研背景，不再是实现蓝图。
+
 - 日期：2026-12-29
 - 范围：`boost-teamwork` DSH 插件
 - 结论：**行为规格以官方为准；工程实现与代码结构参考 MIT 优质 GitHub 项目；不复制 Google 专有提示词原文。**

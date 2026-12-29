@@ -1,5 +1,7 @@
 # 官方 Antigravity 同步记录（2026-12-29）
 
+> 2026-12-30：基于同一安装（SHA-256 未变）对 Boost / Teamwork 的提示词与流程做了更完整的解析，见 [antigravity-analysis.md](antigravity-analysis.md)；提示词已按该解析重写。
+
 - 本机安装：`C:\Users\weyoungli\AppData\Local\Programs\Antigravity`（应用版本 44.9.1）
 - 语言服务器：`resources\bin\language_server.exe`，**256,059,616 字节**，修改时间 2026-12-24 10:21
 - SHA-256：`4983d9bda866057ad119e6635f268eeb1f0a6fa26d7155a703d3ca7b58152674`

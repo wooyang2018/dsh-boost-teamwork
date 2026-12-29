@@ -1,5 +1,7 @@
 # 优化计划：对齐最新官方 Antigravity 并克制吸收优质开源实践
 
+> **2026-12-30 收敛**：本计划中的开源项目取舍已被反重力实现解析取代（见 [antigravity-analysis.md](antigravity-analysis.md)）；保留原文作为历史记录。
+
 > **状态更新（2026-12-29 晚，覆盖本计划中的“当前/待做”表述）**：阶段 A（只读提取脚本、同步文档、提示词对齐）、B（Succession 32、`contextPressure`、`pendingChildren`、`artifactMode`）、C（`driveTeamwork` + 合成 adapter 全流程）、E（Web UI 实机验证、真实模型 Boost 闭环、worktree 隔离）已完成。阶段 D 结果：`protected-tests` + 三态裁决已做（未做 canary、树摘要失效、独立 evidence bundle）；`amend`、`reviewGate: human|auto`、只读硬隔离已做；worktree 隔离改为**自建 `git worktree add`** 并**删除 copy 方案**（不依赖 DSH 实验包）。未做：每 Attempt 独立进程/outbox、SQLite 独立 runtime、83 角色全量、Pipeline/Swarm、每里程碑 fresh orchestrator、配额感知模型池。当前架构与状态见 [architecture.md](architecture.md)。
 >
 - 日期：2026-12-29

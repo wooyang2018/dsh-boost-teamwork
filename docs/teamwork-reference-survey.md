@@ -1,5 +1,7 @@
 # 官方最新提示词核实 + Teamwork 同类项目
 
+> **2026-12-30 收敛**：Teamwork 的行为与提示词已按反重力本地实现重写（见 [antigravity-analysis.md](antigravity-analysis.md)）；本文其他项目只作背景调研。
+
 > 调研时间：2026-12-29。目的：确认 `Rea1Felix/agy-skills` 是否仍代表最新官方定义，并补充 Teamwork 的同类开源实现。
 
 ## 1. 一手来源：本机官方安装
