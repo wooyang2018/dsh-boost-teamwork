@@ -79,10 +79,10 @@ These are design constraints, not optional conventions. Each has a landing point
 
 ## Naming and documentation
 
-- Documentation pages and screenshots use lowercase kebab-case: `worktree-isolation.md`, `action-card-before.png`. Directory indexes are named `README.md`. Test files use kebab-case `*.test.mjs`.
+- Documentation pages and screenshots use lowercase kebab-case: `worktree-isolation.md`, `action-card-before.png`. Localized reference documents may carry a language suffix such as `usage.en.md`. Directory indexes are named `README.md`. Test files use kebab-case `*.test.mjs`.
 - `docs/` describes the current implementation only. Do not add snapshots, superseded specs, or archive folders. History stays in git.
 - Every page under `docs/` must be reachable from [docs/README.md](docs/README.md). `tools/check-docs.mjs` enforces local links, reachability, heading structure, and kebab-case names.
-- `docs/usage.md` is the `meta.detail` target in `locale/zh.json` and `locale/en.json`. Renaming it requires updating both locale files and the index; the docs check validates that target exists.
+- `docs/usage.md` is the `meta.detail` target in `locale/zh.json` and `docs/usage.en.md` is the target in `locale/en.json`. Renaming either requires updating both locale files and the index; the docs check validates that each target exists.
 - Keep one document to one role: Reference describes current behavior, How-to gives steps, Explanation gives reasons and tradeoffs, and verification records preserve dated evidence. A verification record may report historical results, but it must not be used as current usage documentation.
 - A page opens by naming its reader, the question it answers, and where to read next. Each `##` heading answers one question and works as a search key. Every claim points to a symbol, file, test, or command. For values that drift, point to the authority or give the command that recounts them instead of baking a count into prose.
 

@@ -43,7 +43,7 @@ function localTargets(file, text) {
   return targets;
 }
 
-const kebabFile = /^[a-z0-9]+(?:-[a-z0-9]+)*\.(?:md|png|jpe?g|webp|gif)$/;
+const kebabFile = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.(?:en|zh))?\.(?:md|png|jpe?g|webp|gif)$/;
 const kebabDir = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const files = walk(docsRoot);
 

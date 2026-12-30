@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check tag matches package version
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if [ "v$VERSION" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version v$VERSION"
+            exit 1
+          fi
+      - name: Check documentation links
+        run: node tools/check-docs.mjs
+      - name: Run tests
+        run: node --test tests/*.test.mjs
+      - name: Pack release tarballs
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          mkdir -p release
+          npm pack --pack-destination release
+          cp "release/dsh-boost-teamwork-${VERSION}.tgz" release/dsh-boost-teamwork.tgz
+          ls -l release
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release/dsh-boost-teamwork-*.tgz
+            release/dsh-boost-teamwork.tgz

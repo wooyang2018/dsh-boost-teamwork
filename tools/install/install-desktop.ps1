@@ -1,7 +1,7 @@
 param(
   [string]$Profile = 'desktop',
   [string]$Tarball = (Join-Path $env:USERPROFILE '.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.0.tgz'),
-  [string]$DshCli = 'D:\deepseek-harness\resources\runtime\cli\bin\dsh.cmd',
+  [string]$DshCli = $env:DSH_CLI,
   [string]$DshHome = (Join-Path $env:USERPROFILE '.dsh')
 )
 
@@ -18,6 +18,13 @@ $running = Get-CimInstance Win32_Process -Filter "Name='DeepSeek Harness.exe'" -
 if ($running) {
   Write-Host 'DSH Desktop is still running (DeepSeek Harness.exe). Quit DSH completely, then run this script again.' -ForegroundColor Yellow
   exit 2
+}
+if ([string]::IsNullOrWhiteSpace($DshCli)) {
+  $onPath = Get-Command dsh -ErrorAction SilentlyContinue
+  if ($onPath) { $DshCli = $onPath.Source }
+}
+if ([string]::IsNullOrWhiteSpace($DshCli)) {
+  throw "DSH CLI not found. Pass -DshCli '<DSH install>\resources\runtime\cli\bin\dsh.cmd' or set DSH_CLI."
 }
 if (-not (Test-Path -LiteralPath $Tarball)) { throw "tarball not found: $Tarball" }
 if (-not (Test-Path -LiteralPath $DshCli)) { throw "DSH CLI not found: $DshCli" }

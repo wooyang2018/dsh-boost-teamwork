@@ -1,6 +1,25 @@
-# 安装到 DSH Desktop（使用 tarball）
+# 安装到 DSH Desktop
 
-本页说明如何把当前仓库打包成不可变 tarball，再用 DSH 自带 CLI 安装到 profile。背景和 Windows EPERM 原因见 [installation-notes.md](installation-notes.md)。
+本页说明如何把插件安装到 DSH profile：优先使用 dsh-market、npm 或 GitHub Release tarball；也说明如何把当前仓库打包成不可变 tarball，再用 DSH 自带 CLI 安装。背景和 Windows EPERM 原因见 [installation-notes.md](installation-notes.md)。
+
+## 从 dsh-market、npm 或 GitHub Release 安装（推荐）
+
+- **dsh-market**：在 DSH Desktop 中打开 dsh-market，搜索 **Boost + Teamwork** 并安装。
+- **DSH Desktop 插件界面**：打开 **Plugins → Add plugin**，输入 `dsh-boost-teamwork`；刚发布时可输入精确版本 `dsh-boost-teamwork@0.1.0`。
+- **DSH CLI（npm）**：先完全退出 DSH Desktop，再执行：
+
+  ```powershell
+  dsh plugin --profile web add dsh-boost-teamwork@0.1.0
+  ```
+
+  把 `web` 换成目标 profile 名。显式写版本可避开 pnpm 对 24 小时内新发布版本的延迟选择。
+- **GitHub Release tarball**：先完全退出 DSH Desktop，再执行：
+
+  ```powershell
+  dsh plugin --profile web add https://github.com/wooyang2018/dsh-boost-teamwork/releases/latest/download/dsh-boost-teamwork.tgz
+  ```
+
+以下各节说明如何从当前仓库打包，以及 Windows 上需要手动清理旧 `link:` 连接时使用的脚本。
 
 ## 前置条件
 
@@ -13,7 +32,7 @@
 |---|---|
 | `Profile` | `desktop` |
 | `Tarball` | `%USERPROFILE%\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.0.tgz` |
-| `DshCli` | `D:\deepseek-harness\resources\runtime\cli\bin\dsh.cmd` |
+| `DshCli` | `$env:DSH_CLI`；未设置时取 `PATH` 上的 `dsh` |
 | `DshHome` | `%USERPROFILE%\.dsh` |
 
 ## 步骤
@@ -37,7 +56,7 @@
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\install\install-desktop.ps1 `
      -Tarball "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.0.tgz" `
-     -DshCli "D:\deepseek-harness\resources\runtime\cli\bin\dsh.cmd"
+     -DshCli "<DSH 安装目录>\resources\runtime\cli\bin\dsh.cmd"
    ```
 
 4. 脚本最后会核对 profile 的 `package.json`：依赖应以 `file:` 指向 tarball，bundle 列表应包含 `dsh-boost-teamwork`，`node_modules/dsh-boost-teamwork` 应是普通目录，不是 Junction 或符号链接。
@@ -49,7 +68,7 @@
 需要手工排查时，可以按脚本执行的动作逐步运行。`$cli` 指向本机 DSH CLI，`$tgz` 指向打包产物：
 
 ```powershell
-$cli = 'D:\deepseek-harness\resources\runtime\cli\bin\dsh.cmd'
+$cli = "$env:DSH_CLI"   # 或指向 <DSH 安装目录>\resources\runtime\cli\bin\dsh.cmd
 & $cli plugin --profile desktop remove dsh-boost-teamwork
 
 # 仅当 node_modules\dsh-boost-teamwork 仍是旧 link 连接时执行。

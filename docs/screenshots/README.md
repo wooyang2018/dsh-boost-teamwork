@@ -20,4 +20,4 @@
 | [open-session-after.png](open-session-after.png) | 点击后回到来源会话 |
 | [runbar-discovery.png](runbar-discovery.png) | 无命令行且未打开面板时，刷新后由运行条发现已有 run |
 
-这些截图只用于 [ui-interaction.md](../verification/ui-interaction.md) 与 [real-model.md](../verification/real-model.md) 记录的验证结论。截图已裁掉侧栏账号区域。
+这些截图只用于 [ui-interaction.md](../verification/ui-interaction.md) 与 [real-model.md](../verification/real-model.md) 记录的验证结论。截图已裁掉侧栏账号区域；真实模型截图 Environment 面板中的本机工作区绝对路径已遮除。

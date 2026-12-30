@@ -1,24 +1,112 @@
-# Boost + Teamwork（DSH 插件）
+# Boost + Teamwork
 
-为 DeepSeek Harness 提供两个命令：
+[English](README.md) | [中文](README.zh.md)
 
-- `/boost <任务>`：深度推理流水线（实现 → 对抗式改进 → 独立复核）。
-- `/teamwork <目标>`：范围访谈（或 `[skip-interview]`）→ 独立的里程碑执行（Git worktree 隔离）→ 多角度门禁（Gate 1 构建/测试 + Gate 2 评审/挑战）→ 最终树全量门禁 →（`benchmark`/`demo` 或 `[victory=on]`）零信任 Victory Auditor 终审 → 完成 → 用户决定是否合并/清理 worktree。
+Boost + Teamwork is a [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`) plugin that adds two orchestration commands to a conversation:
 
-## 交互（对话优先）
+- `/boost <task>` — a high-intensity iterative reasoning pipeline (implementation and investigation routes).
+- `/teamwork <goal>` — a long-horizon agent team: scope interview (or `[skip-interview]`), a reviewable spec draft approved by you in a conversation card, milestone execution in an isolated Git worktree, independent gates per milestone, final-tree gates, and an optional zero-trust Victory Auditor before completion. You decide whether to merge or clean up the worktree.
 
-- **运行条**（会话输入框上方）：只显示当前会话未结束的运行，等待你处理的状态置顶，带进度、状态与可执行动作。
-- **决策卡**（DSH 原生 Action Card）：Teamwork 草案批准、worker 失败重试、返工耗尽后的里程碑重试、Boost 人工门；卡片由 lead 的回答产生，按钮由插件按 Host 的当前运行状态渲染，**只有用户在卡片或面板上点击才能生效**。
-- **运行面板**（侧栏「Boost + Teamwork」）：等待我处理 / 进行中 / 已结束分组；详情包含阶段时间线、里程碑、每轮门禁的角色/裁决/findings/evidence、预算、worktree 与规格草案。
-- 状态通过认证的 `GET /api/boost-teamwork/state` 与 SSE `GET /api/boost-teamwork/events` 实时更新；运行条/面板按钮走 `POST /api/boost-teamwork/actions`，与决策卡共用同一个 Host 用户动作方法。
-- 审批后由 Host 的 AutoRunner 串行自动推进；关键节点（计划就绪、里程碑通过、进入返工、终审结束、人工门）由 lead 给出一句简短说明，不做周期播报。
+The plugin is conversation-first: runs, waiting decisions, progress, and gate evidence appear in a run bar above the composer, native DSH Action Cards, and the **Boost + Teamwork** sidebar panel. User-only decisions never become model tools.
 
-## 模型工具
+## Quick start
 
-`bt_status`、`bt_boost_triage`、`bt_boost_verify`、`bt_teamwork_draft`、`bt_submit_report`、`bt_run_command`。前四个面向 lead/主会话；`bt_submit_report` 仅供宿主派发的 Teamwork 子代理提交经校验的计划/门禁 JSON 报告（不合规会被拒绝，绝不默认 pass）；`bt_run_command` 仅供验证类角色（test writer / challenger / victory auditor）在 worktree 内执行测试与审计命令，由宿主写入命令证据账本并签发 `evidenceId`，`pass` 必须引用账本中成功的命令。批准、继续/接受/终止、重试里程碑、合并/清理 worktree 等用户专属动作**不在模型工具中**，模型不能代批或伪造权威事件。
+1. Install the plugin (see [Install](#install)).
+2. Open a conversation in a Git workspace and run `/boost Fix the failing tests` or `/teamwork Add a small feature together with its tests`.
+3. For `/teamwork`, answer the interview or approve the spec draft on the native Action Card.
+4. Follow progress in the run bar above the composer or the **Boost + Teamwork** sidebar panel. After a Teamwork run completes, use the panel/card actions to merge or clean up the worktree.
 
-可选 flags：`[mode=development|demo|benchmark]`、`[path=general|focused]`、`[spec=on|off]`（Spec 阶段，默认仅多里程碑/benchmark）、`[victory=on|off]`（终审，默认仅 benchmark/demo）。
+![Teamwork approval Action Card and run bar](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/action-card-before.png)
 
-文档入口见 [docs/README.md](docs/README.md)：当前用法与限制见 [docs/usage.md](docs/usage.md)，架构与来源见 [docs/architecture.md](docs/architecture.md)，安装见 [docs/installation.md](docs/installation.md)，验证结论与未覆盖项见 [docs/verification/README.md](docs/verification/README.md)。历史实现和旧方案通过 git 历史查阅。
+## Install
 
-许可：MIT。
+Requires DeepSeek Harness with `engines.dsh` compatibility `>=0.4.0-rc.1 <0.4.1` (developed and verified on `0.4.0-rc.2`). The plugin has no npm runtime dependencies and no build step. `/teamwork` additionally requires a valid Git repository; both commands need a configured model provider.
+
+### From dsh-market
+
+Open dsh-market in DSH Desktop, search for **Boost + Teamwork**, and install it.
+
+### From the DSH plugin UI or CLI
+
+- In DSH Desktop, open **Plugins → Add plugin** and enter `dsh-boost-teamwork` (or the exact `dsh-boost-teamwork@0.1.0` right after a release).
+- With the DSH CLI: `dsh plugin --profile web add dsh-boost-teamwork@0.1.0`. Replace `web` with your profile name. An explicit version avoids pnpm's minimum-release-age delay for an npm version published within the last 24 hours.
+- From the GitHub Release tarball: add `https://github.com/wooyang2018/dsh-boost-teamwork/releases/latest/download/dsh-boost-teamwork.tgz` with `dsh plugin --profile <profile> add <tarball>` after quitting DSH Desktop. See [installation.md](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/docs/installation.md) for the Windows tarball helper and EPERM notes.
+
+### Local build from source
+
+```powershell
+pnpm pack --pack-destination "$env:USERPROFILE\.dsh\boost-teamwork-dist"
+# quit DSH Desktop first on Windows
+dsh plugin --profile <profile> add "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.0.tgz"
+```
+
+## Features
+
+### Two orchestration modes
+
+- **Boost** routes a task as solo, coder, or investigator, then runs implement → adversarial improvement → independent verification. Human gates (continue improving, accept, abort) keep you in control when verification fails or budgets run out.
+- **Teamwork** turns a goal into a reviewable draft and milestones. Each milestone is checked by Gate 1 (`teamwork_test_writer`) and Gate 2 (`teamwork_reviewer` + `teamwork_challenger`). After all milestones pass, the same gates run on the final tree. In `benchmark`/`demo` modes (or with `[victory=on]`), a zero-trust `victoryAuditor` checks the requirement matrix, integrity/provenance, and independently reruns commands before completion.
+
+### Conversation-first UI
+
+- **Run bar** above the composer: only unfinished runs of the current conversation; waiting states are pinned with progress, reasons, and available actions.
+- **Decision cards** (native DSH Action Cards): Teamwork draft approval, worker-failure retry, milestone retry/abort after repair exhaustion, and Boost human gates. Cards are produced by the lead's reply; buttons reflect current Host run state, and **only your click in the card or panel takes effect**.
+- **Run panel** in the sidebar (**Boost + Teamwork**): Waiting for me / In progress / Finished groups; details include phase timeline, milestones, per-gate roles/verdicts/findings/evidence, budgets, worktree, and spec draft. You can open the source session from a run.
+- Authenticated `GET /api/boost-teamwork/state` and SSE `GET /api/boost-teamwork/events` keep the UI current; run-bar/panel buttons use `POST /api/boost-teamwork/actions`, the same Host user-action path as decision cards. After approval, the Host AutoRunner advances runs serially and the lead gives a short update at key milestones — no periodic chatter.
+- **Worktree delivery** (Teamwork): after `completed`, the panel/Action Card offers `mergeWorktree` (merge into the baseline branch captured at creation) and `cleanupWorktree` (remove the worktree and safely delete the merged branch). Both are explicit user actions; conflicts abort without leaving a half-merged state; the plugin never pushes; cleanup only uses `git branch -d` and refuses unmerged or dirty worktrees.
+
+### Model tools
+
+`bt_status`, `bt_boost_triage`, `bt_boost_verify`, `bt_teamwork_draft`, `bt_submit_report`, and `bt_run_command`.
+
+- `bt_status`, `bt_boost_triage`, `bt_boost_verify`, `bt_teamwork_draft` serve the lead/main conversation.
+- `bt_submit_report` is only for Teamwork subagents dispatched by the Host to submit validated plan/gate JSON. Invalid or missing reports never default to `pass`; they are retried within budget and then escalate to a human gate.
+- `bt_run_command` is only for verification roles (`teamwork_test_writer`, `teamwork_challenger`, `teamwork_victory_auditor`) to run tests/audits inside the run worktree (default 300 s timeout, configurable via `gateCommandTimeoutMs`). The Host records command evidence, exit code, and output excerpt in an evidence ledger and returns an `evidenceId`; a `pass` verdict must cite a ledger entry with `exitCode=0` that did not time out. Plain shell self-reported commands are not accepted as `pass` evidence.
+- Approval, continue/accept/abort, milestone retry, worktree merge, and cleanup are **not model tools**; the model cannot approve on your behalf or fabricate authoritative events.
+
+### Optional flags for `/teamwork`
+
+`[skip-interview]`, `[mode=development|demo|benchmark]`, `[path=general|focused]`, `[spec=on|off]` (Spec stage; by default only for multi-milestone plans or `benchmark`), and `[victory=on|off]` (Victory Auditor; by default only for `benchmark`/`demo`).
+
+## Screenshots
+
+Approval card and run bar (real model run, DSH `0.4.0-rc.2`):
+
+![Teamwork draft waiting for approval](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/action-card-before.png)
+
+After the user approves the Action Card:
+
+![Teamwork run starting after approval](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/action-card-after.png)
+
+Teamwork completed with final-tree gates passing:
+
+![Teamwork run completed](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/teamwork-complete.png)
+
+Boost completed and independently verified:
+
+![Boost run completed](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/boost-complete.png)
+
+## Limitations and notes
+
+- **Git required for Teamwork.** Teamwork uses Git worktrees only; there is no copy fallback. `[skip-interview]` still requires a valid Git repository. Merge and cleanup are explicit user actions; the plugin never auto-pushes or force-removes a worktree.
+- **User-owned decisions.** Approval, continue/accept/abort, retry, merge, and cleanup are reachable only through the UI HTTP routes or native Action Cards, never through model tools.
+- **Persistent state.** Runs are stored in `$DSH_HOME/boost-teamwork/runs/<id>/journal.jsonl` (hash-chained journal); the Host writes `ORIGINAL_REQUEST.md`, optional `SPEC.md`, and gate artifacts to `.agents/teamwork/` in the worktree (excluded from git, not merged into the branch). The DSH session log records card actions; the UI RunView is a read-only derived view.
+- **Budgets and recovery.** Teamwork allows up to 32 repair rounds per run (configurable via `maxRepairRounds`) and 400 activations; Boost defaults to 12 activations. Exhaustion always opens a human gate (continue adds budget in steps; abort stops) instead of silently cancelling.
+- **Fail-closed reports.** Malformed plan/gate/final-gate reports are retried up to `maxContractRetries` (default 2), then a human gate opens (`plan_contract_failed`, `gate_contract_failed`, `final_gate_contract_failed`). Any stuck state opens `orchestrator_stalled`; nothing silently hangs.
+- **Role restrictions are enforced by the Host.** Reviewers are read-only and cannot run commands; test writers / challengers / falsifiers can run tests and probes but cannot write files or delegate; if tracked files change before or after a gate run for a verification role, that gate is invalid. Restricted roles refuse to start when the synchronous guard is unavailable.
+- **DSH version support.** The package declares `engines.dsh >=0.4.0-rc.1 <0.4.1`; other DSH versions are untested.
+- **Verification scope.** See [verification/README.md](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/docs/verification/README.md) for exactly which flows were exercised with a real model/browser and which remain covered only by synthetic host, fake adapter, or kernel tests.
+
+## Documentation
+
+- [Documentation index](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/docs/README.md)
+- [Usage reference (English)](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/docs/usage.en.md) · [使用参考（中文）](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/docs/usage.md)
+- [Architecture and design](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/docs/architecture.md)
+- [Installation](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/docs/installation.md) · [Installation notes and Windows EPERM](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/docs/installation-notes.md)
+- [Worktree isolation](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/docs/worktree-isolation.md)
+- [Antigravity behavior analysis](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/docs/antigravity-analysis.md)
+- [Verification records](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/docs/verification/README.md)
+
+## License
+
+MIT. See [LICENSE](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/LICENSE) and [THIRD_PARTY_NOTICES.md](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/THIRD_PARTY_NOTICES.md).

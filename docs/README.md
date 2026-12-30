@@ -7,13 +7,14 @@
 | 文档 | 类型 | 用途 |
 |---|---|---|
 | [architecture.md](architecture.md) | Explanation | 分层结构、控制流、设计取舍、数据与当前边界 |
-| [usage.md](usage.md) | Reference | 命令、flags、模型工具、交互界面与已知限制；也是插件详情入口 |
+| [usage.md](usage.md) | Reference | 命令、flags、模型工具、交互界面与已知限制；中文插件详情入口 |
+| [usage.en.md](usage.en.md) | Reference | English usage reference; 英文插件详情入口 |
 | [installation.md](installation.md) | How-to | 用 tarball 打包并安装到 DSH profile |
 | [installation-notes.md](installation-notes.md) | Explanation | 为什么不用 `link:`，以及 Windows 安装 EPERM 的原因 |
 | [worktree-isolation.md](worktree-isolation.md) | Reference | Teamwork 的 worktree 生命周期、合并与清理规则 |
 | [antigravity-analysis.md](antigravity-analysis.md) | Reference | Antigravity 行为解析，以及本插件的采用范围与结构差异 |
 
-`usage.md` 同时被插件 locale 的 `meta.detail` 引用。修改文件名时必须同步更新 `locale/zh.json`、`locale/en.json` 和文档索引。
+`usage.md` 被 `locale/zh.json` 的 `meta.detail` 引用，`usage.en.md` 被 `locale/en.json` 的 `meta.detail` 引用。修改文件名时必须同步更新两个 locale 文件和文档索引。
 
 ## 验证记录
 
