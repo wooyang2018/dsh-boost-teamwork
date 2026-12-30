@@ -11,6 +11,7 @@
 | [usage.en.md](usage.en.md) | Reference | English usage reference; 英文插件详情入口 |
 | [installation.md](installation.md) | How-to | 用 tarball 打包并安装到 DSH profile |
 | [installation-notes.md](installation-notes.md) | Explanation | 为什么不用 `link:`，以及 Windows 安装 EPERM 的原因 |
+| [releasing.md](releasing.md) | How-to | 维护者发布 npm 与 GitHub Release，核对注册表状态并恢复中断的发布 |
 | [worktree-isolation.md](worktree-isolation.md) | Reference | Teamwork 的 worktree 生命周期、合并与清理规则 |
 | [antigravity-analysis.md](antigravity-analysis.md) | Reference | Antigravity 行为解析，以及本插件的采用范围与结构差异 |
 

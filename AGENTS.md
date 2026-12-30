@@ -38,13 +38,13 @@ Open the body with the problem the change solves: what was wrong, what it cost, 
 Run the checks that match the changed layer, in this order:
 
 ```sh
-node tools/check-docs.mjs
-node --test tests/*.test.mjs
+pnpm check
+pnpm pack:verify
 ```
 
-Run `node --check src/client/client.js` when the client bundle changes. This repository has no `pnpm build`, `pnpm typecheck`, or package test script; do not copy commands from another repository.
+Run `node --check src/client/client.js` when the client bundle changes. This repository has no `pnpm build` or `pnpm typecheck`; do not copy commands from another repository. `pnpm check` runs the documentation gate and the full test suite; browser tests need an installed Chromium and may be skipped only by their own explicit environment guard, never by editing the check.
 
-Use `pnpm pack --pack-destination <dir>` to inspect the tarball contents, and `tools/install/install-desktop.ps1` only after DSH Desktop has exited. Follow [docs/installation.md](docs/installation.md); never install into a running Desktop profile by hand.
+`pnpm pack:verify` packs into `.tmp/` and verifies the archive rather than leaving a tarball in the checkout. `pnpm check:compat` checks one installed DSH version read-only, and `pnpm acceptance -- --scenario <id>` runs a real-DSH/browser scenario when its environment is available. Use `tools/install/install-desktop.ps1` only after DSH Desktop has exited. Follow [docs/installation.md](docs/installation.md); never install into a running Desktop profile by hand.
 
 ## Verification layers
 
@@ -55,7 +55,7 @@ Prefer the highest layer that can prove the behavior, and work down only when it
 3. **Real host or real Git repository with fakes only where required.** Use fake Cordis contexts and synthetic adapters for host/runtime contracts; use temporary Git repositories for worktree, merge, conflict, and cleanup behavior.
 4. **Pure kernel tests.** Use for reducers, validation, budgets, evidence rules, and state derivation.
 
-When a user-visible behavior matters, add or update a browser check or a named integration test before relying on a unit test. Keep `node --test tests/*.test.mjs` green before claiming completion.
+When a user-visible behavior matters, add or update a browser check or a named integration test before relying on a unit test. Keep `pnpm check` green before claiming completion.
 
 ### Isolated DSH environments
 

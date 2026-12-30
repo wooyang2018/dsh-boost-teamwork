@@ -99,7 +99,11 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(port, '127.0.0.1', () => {
-  process.stdout.write(`fault proxy listening on http://127.0.0.1:${port} -> ${target.href}\n`);
+  const address = server.address();
+  const boundPort = address && typeof address === 'object' ? address.port : port;
+  // Announce the actual bound port (port 0 is ephemeral) and never echo the target query string,
+  // which may carry a DSH token when a caller passes a full live URL.
+  process.stdout.write(`fault proxy listening on http://127.0.0.1:${boundPort} -> ${target.origin}${target.pathname}\n`);
 });
 
 // DSH's live host connection uses an upgrade. Forward it untouched except for
