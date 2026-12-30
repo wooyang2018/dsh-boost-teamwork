@@ -16,10 +16,10 @@ window.__ModuleLoader__.load({
 
     const ZH = {
       'mode.boost': 'Boost', 'mode.teamwork': 'Teamwork',
-      'panel.title': 'Boost + Teamwork 编排', 'panel.subtitle': '等待我处理的运行置顶，状态实时更新',
+      'panel.title': 'Boost + Teamwork 编排', 'panel.subtitle': '待我处理的运行置顶，状态实时更新',
       'panel.empty': '暂无运行。在对话中发送 /boost <任务> 或 /teamwork <目标> 开始。',
       'panel.error': '读取运行状态失败：{message}', 'panel.refresh': '刷新', 'panel.retrying': '重新连接中…',
-      'panel.section.waiting': '等待我处理', 'panel.section.running': '进行中', 'panel.section.ended': '已结束',
+      'panel.section.waiting': '待我处理', 'panel.section.running': '进行中', 'panel.section.ended': '已结束',
       'panel.open': '查看详情', 'panel.back': '返回列表', 'panel.session': '会话', 'panel.worktree': '工作区',
       'panel.none': '暂无', 'panel.created': '创建于', 'panel.updated': '更新于', 'panel.detail': '运行详情',
       'panel.openSession': '打开会话',
@@ -75,8 +75,9 @@ window.__ModuleLoader__.load({
       'refusal.worktree-failed': '创建 worktree 失败', 'refusal.not-found': '运行不存在',
       'refusal.forbidden': '无权操作该运行', 'refusal.unknown': '未知的卡片', 'refusal.unavailable': '当前不可用', 'refusal.not-live-root': '会话不可用',
       'refusal.access-denied': '无访问权限', 'refusal.read-only': '当前会话为只读', 'refusal.closing': '插件正在卸载', 'refusal.transport': '网络请求失败', 'refusal.error': '操作失败',
-      'bar.expand': '展开', 'bar.collapse': '收起', 'bar.panel': '在面板中查看', 'bar.working': '处理中…',
+      'bar.open': '查看', 'bar.moreWaiting': '另有 {count} 项待处理', 'bar.moreRunning': '另有 {count} 个运行中', 'bar.working': '处理中…',
       'bar.retrying': '连接中断，正在重连；恢复前每 5 秒刷新一次状态',
+      'time.justNow': '刚刚', 'time.minutesAgo': '{count} 分钟前', 'time.hoursAgo': '{count} 小时前',
       'timeline.start': '开始', 'timeline.draft_ready': '草案已提交', 'timeline.approve': '已批准', 'timeline.worktree_ready': '工作区已创建 {branch}',
       'timeline.orchestrator_started': '编排者已启动', 'timeline.plan': '里程碑计划已生成（{count} 个）', 'timeline.milestone_started': '里程碑 {id} 开始',
       'timeline.milestone_review': '里程碑 {id} 进入门禁评审', 'timeline.gate_result': '里程碑 {id} 门禁：{verdicts}',
@@ -100,7 +101,7 @@ window.__ModuleLoader__.load({
       'panel.title': 'Boost + Teamwork Orchestration', 'panel.subtitle': 'Runs waiting for you come first; state updates live',
       'panel.empty': 'No runs yet. Send /boost <task> or /teamwork <goal> in a conversation to start one.',
       'panel.error': 'Failed to read run state: {message}', 'panel.refresh': 'Refresh', 'panel.retrying': 'Reconnecting…',
-      'panel.section.waiting': 'Waiting for you', 'panel.section.running': 'Running', 'panel.section.ended': 'Finished',
+      'panel.section.waiting': 'Needs you', 'panel.section.running': 'Running', 'panel.section.ended': 'Finished',
       'panel.open': 'Details', 'panel.back': 'Back', 'panel.session': 'Session', 'panel.worktree': 'Worktree',
       'panel.none': 'None', 'panel.created': 'Created', 'panel.updated': 'Updated', 'panel.detail': 'Run details',
       'panel.openSession': 'Open session',
@@ -156,8 +157,9 @@ window.__ModuleLoader__.load({
       'refusal.worktree-failed': 'Could not create the worktree', 'refusal.not-found': 'Run not found',
       'refusal.forbidden': 'Not allowed for this run', 'refusal.unknown': 'Unknown card', 'refusal.unavailable': 'Unavailable', 'refusal.not-live-root': 'Session unavailable',
       'refusal.access-denied': 'Access denied', 'refusal.read-only': 'The session is read-only', 'refusal.closing': 'Plugin unloading', 'refusal.transport': 'Network request failed', 'refusal.error': 'Action failed',
-      'bar.expand': 'Expand', 'bar.collapse': 'Collapse', 'bar.panel': 'Open in panel', 'bar.working': 'Working…',
+      'bar.open': 'View', 'bar.moreWaiting': '{count} more waiting', 'bar.moreRunning': '{count} more running', 'bar.working': 'Working…',
       'bar.retrying': 'Connection lost; reconnecting and refreshing state every 5 seconds until restored',
+      'time.justNow': 'just now', 'time.minutesAgo': '{count} min ago', 'time.hoursAgo': '{count} h ago',
       'timeline.start': 'Started', 'timeline.draft_ready': 'Draft submitted', 'timeline.approve': 'Approved', 'timeline.worktree_ready': 'Worktree created {branch}',
       'timeline.orchestrator_started': 'Orchestrator started', 'timeline.plan': 'Milestone plan created ({count})', 'timeline.milestone_started': 'Milestone {id} started',
       'timeline.milestone_review': 'Milestone {id} in gate review', 'timeline.gate_result': 'Milestone {id} gates: {verdicts}',
@@ -190,11 +192,17 @@ window.__ModuleLoader__.load({
       mono: 'var(--dsw-alias-font-mono, monospace)',
     };
     const S = {
-      page: { height: '100%', overflow: 'auto', padding: '16px 20px', color: C.text, fontSize: '13px', lineHeight: 1.5 },
+      page: { height: '100%', width: '100%', maxWidth: '1040px', margin: '0 auto', overflow: 'auto', padding: '16px 20px', color: C.text, fontSize: '13px', lineHeight: 1.5 },
       title: { fontSize: '16px', fontWeight: 600, margin: '0 0 4px' },
       sub: { color: C.sub, margin: '0 0 12px', fontSize: '12px' },
       row: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
       card: { border: `1px solid ${C.border}`, borderRadius: '10px', padding: '10px 12px', marginBottom: '10px', background: C.panel },
+      list: { border: `1px solid ${C.border}`, borderRadius: '10px', overflow: 'hidden', marginBottom: '10px', background: C.panel },
+      listRow: { display: 'flex', flexDirection: 'column', gap: '4px', width: '100%', boxSizing: 'border-box', padding: '10px 12px', border: 0, background: 'transparent', color: C.text, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', fontSize: 'inherit', lineHeight: 'inherit' },
+      bar: { display: 'flex', flexDirection: 'column', gap: '4px', padding: '4px 6px 2px' },
+      barRow: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'nowrap', padding: '6px 10px', border: `1px solid ${C.border}`, borderRadius: '10px', background: C.panel, fontSize: '12px' },
+      barTitle: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '12px', fontWeight: 600 },
+      barStatus: { flex: '0 1 auto', minWidth: 0, maxWidth: '42%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '12px' },
       badge: { fontSize: '11px', padding: '1px 8px', borderRadius: '999px', background: C.panel2, color: C.sub, whiteSpace: 'nowrap' },
       btn: { fontSize: '12px', padding: '3px 10px', borderRadius: '7px', border: `1px solid ${C.border}`, background: 'transparent', color: C.text, cursor: 'pointer' },
       btnPrimary: { fontSize: '12px', padding: '3px 10px', borderRadius: '7px', border: `1px solid ${C.border}`, background: C.panel2, color: C.text, cursor: 'pointer', fontWeight: 600 },
@@ -202,7 +210,7 @@ window.__ModuleLoader__.load({
       btnDisabled: { fontSize: '12px', padding: '3px 10px', borderRadius: '7px', border: `1px solid ${C.border}`, background: 'transparent', color: C.sub, cursor: 'not-allowed', opacity: 0.6 },
       mono: { fontFamily: C.mono, fontSize: '12px' },
       chip: { fontSize: '11px', padding: '1px 7px', borderRadius: '999px', border: `1px solid ${C.border}`, color: C.sub },
-      section: { fontSize: '12px', fontWeight: 600, color: C.sub, margin: '14px 0 6px', textTransform: 'uppercase', letterSpacing: '0.04em' },
+      section: { fontSize: '12px', fontWeight: 600, color: C.sub, margin: '14px 0 6px' },
       pre: { margin: '6px 0 0', padding: '8px', background: C.panel2, borderRadius: '8px', whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: C.mono, fontSize: '12px', maxHeight: '260px', overflow: 'auto' },
       err: { color: C.danger, fontSize: '12px', marginTop: '6px' },
       meta: { color: C.sub, fontSize: '12px' },
@@ -212,7 +220,7 @@ window.__ModuleLoader__.load({
 
     // ---------- client store (one SSE stream per tab, opened only when needed) ----------
     function createRunStore() {
-      let snapshot = { runs: [], connection: 'idle', error: null };
+      let snapshot = { runs: [], connection: 'idle', error: null, focusRunId: null };
       const listeners = new Set();
       let es = null;
       let esOpen = false;
@@ -302,6 +310,8 @@ window.__ModuleLoader__.load({
         if (panelOpen) { openSSE(); ensure(); }
         else if (!anyUnfinished(snapshot.runs)) closeSSE();
       }
+      function requestFocusRun(runId) { set({ focusRunId: runId || null }); }
+      function clearFocusRun() { if (snapshot.focusRunId) set({ focusRunId: null }); }
       async function act(runId, verb, payload) {
         let data;
         try {
@@ -315,7 +325,7 @@ window.__ModuleLoader__.load({
       }
       function subscribe(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; }
       function getSnapshot() { return snapshot; }
-      return { subscribe, getSnapshot, ensure, act, setPanelOpen, openSSE };
+      return { subscribe, getSnapshot, ensure, act, setPanelOpen, openSSE, requestFocusRun, clearFocusRun };
     }
     const store = createRunStore();
     const services = { openPanel: null, openSession: null };
@@ -355,6 +365,18 @@ window.__ModuleLoader__.load({
       if (!ts) return '-';
       try { return new Date(ts).toLocaleString(); } catch { return String(ts); }
     }
+    function fmtRelativeTime(ts, t) {
+      if (!ts) return '-';
+      const then = new Date(ts).getTime();
+      if (!Number.isFinite(then)) return String(ts);
+      const diff = Math.max(0, Date.now() - then);
+      if (diff < 60_000) return t('time.justNow');
+      if (diff < 3_600_000) return t('time.minutesAgo', { count: Math.floor(diff / 60_000) });
+      if (diff < 86_400_000) return t('time.hoursAgo', { count: Math.floor(diff / 3_600_000) });
+      try {
+        return new Date(then).toLocaleString(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+      } catch { return String(ts); }
+    }
     function shortHash(hash) { return typeof hash === 'string' ? `${hash.slice(0, 8)}…` : ''; }
     function errorText(t, e) {
       const code = e && e.code;
@@ -363,6 +385,20 @@ window.__ModuleLoader__.load({
     }
 
     // ---------- shared children ----------
+    function BoostTeamworkIcon({ size } = {}) {
+      const edge = typeof size === 'number' && size > 0 ? size : 16;
+      return h('svg', {
+        width: edge, height: edge, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false',
+      },
+        h('circle', { cx: 4, cy: 5.5, r: 1.8 }),
+        h('circle', { cx: 4, cy: 18.5, r: 1.8 }),
+        h('path', { d: 'M5.4 6.4C9 7.2 10 10.3 13.5 11.7' }),
+        h('path', { d: 'M5.4 17.6C9 16.8 10 13.7 13.5 12.3' }),
+        h('path', { d: 'M13.5 12H21' }),
+      );
+    }
+
     function ActionButtons({ view, t, onAction, pending, style }) {
       const att = view.attention;
       if (!att || !Array.isArray(att.actions) || att.actions.length === 0) return null;
@@ -418,42 +454,34 @@ window.__ModuleLoader__.load({
     // ---------- run bar (conversation.input.dock) ----------
     function RunBar({ sessionId, t }) {
       const snap = useRuns();
-      const [expanded, setExpanded] = React.useState(null);
-      const [pending, setPending] = React.useState(null);
-      const [err, setErr] = React.useState(null);
       React.useEffect(() => { if (sessionId) store.ensure(); }, [sessionId]);
       const all = snap.runs || [];
-      const runs = all.filter((v) => v.sessionId === sessionId && !ended(v))
-        .sort((a, b) => (a.attention ? 0 : 1) - (b.attention ? 0 : 1) || (b.updatedAt || 0) - (a.updatedAt || 0));
-      if (runs.length === 0) return null;
-      const runAction = async (runId, verb) => {
-        setPending(`${runId}:${verb}`); setErr(null);
-        try { await store.act(runId, verb); } catch (e) { setErr(errorText(t, e)); } finally { setPending(null); }
+      const sessionRuns = all.filter((v) => v.sessionId === sessionId);
+      const byRecent = (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0);
+      const attentionRuns = sessionRuns.filter((v) => !!v.attention).sort(byRecent);
+      const runningRuns = sessionRuns.filter((v) => !v.attention && !ended(v)).sort(byRecent);
+      const primary = attentionRuns[0] || runningRuns[0] || null;
+      if (!primary) return null;
+      const isAttention = !!primary.attention;
+      const info = attentionInfo(t, primary.attention);
+      const status = isAttention ? info.title : progressText(t, primary);
+      const more = (isAttention ? attentionRuns.length : runningRuns.length) - 1;
+      const canOpen = !!services.openPanel;
+      const openRun = () => {
+        if (!canOpen) return;
+        store.requestFocusRun(primary.id);
+        services.openPanel();
       };
-      return h('div', { 'data-boost-teamwork': 'runbar', style: { display: 'flex', flexDirection: 'column', gap: '6px', padding: '4px 6px 2px' } },
+      return h('div', { 'data-boost-teamwork': 'runbar', style: S.bar },
         snap.connection === 'reconnecting' ? h('div', { role: 'status', 'data-boost-teamwork': 'runbar-reconnecting', style: S.meta }, t('bar.retrying')) : null,
-        runs.map((v) => {
-          const info = attentionInfo(t, v.attention);
-          const isOpen = expanded === v.id;
-          return h('div', { key: v.id, style: { border: `1px solid ${v.attention ? C.warning : C.border}`, borderRadius: '10px', background: C.panel, padding: '6px 10px' } },
-            h('div', { style: S.row },
-              h('span', { style: S.badge }, t(`mode.${v.mode}`)),
-              h('span', { style: { fontSize: '12px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '420px' }, title: v.title }, v.title),
-              h('span', { style: { ...S.meta, color: v.attention ? C.warning : C.sub } }, progressText(t, v)),
-              h('span', { style: { flex: '1 1 auto' } }),
-              h(ActionButtons, { view: v, t, pending: pending && pending.startsWith(v.id) ? pending.slice(v.id.length + 1) : null, onAction: (verb) => runAction(v.id, verb) }),
-              h('button', { type: 'button', style: S.btn, 'aria-expanded': isOpen, onClick: () => setExpanded(isOpen ? null : v.id) }, isOpen ? t('bar.collapse') : t('bar.expand')),
-              services.openPanel ? h('button', { type: 'button', style: S.btn, onClick: () => services.openPanel() }, t('bar.panel')) : null,
-            ),
-            info ? h('div', { style: { fontSize: '12px', color: C.sub, marginTop: '3px' } }, `${info.title} — ${info.desc}`) : null,
-            v.attention && !v.live ? h('div', { style: { fontSize: '12px', color: C.warning, marginTop: '2px' } }, t('disabled.session-not-live')) : null,
-            isOpen ? h('div', { style: { marginTop: '6px' } },
-              h('div', { style: S.meta }, fmtTime(v.updatedAt)),
-              h('div', { style: { marginTop: '4px', maxHeight: '160px', overflow: 'auto' } }, h(Timeline, { t, timeline: v.timeline, limit: 8 })),
-            ) : null,
-          );
-        }),
-        err ? h('div', { role: 'alert', style: S.err }, err) : null,
+        h('div', { 'data-boost-teamwork': 'runbar-row', 'data-run-id': primary.id, style: { ...S.barRow, borderColor: isAttention ? C.warning : C.border } },
+          h('span', { style: S.badge }, t(`mode.${primary.mode}`)),
+          h('span', { style: S.barTitle, title: primary.title }, primary.title),
+          h('span', { style: { ...S.barStatus, color: isAttention ? C.warning : C.sub }, title: status }, status),
+          more > 0 ? h('span', { style: { ...S.meta, flex: '0 0 auto', fontSize: '11px' } }, t(isAttention ? 'bar.moreWaiting' : 'bar.moreRunning', { count: more })) : null,
+          h('span', { style: { flex: '1 1 auto' } }),
+          canOpen ? h('button', { type: 'button', style: S.btn, onClick: openRun }, t('bar.open')) : null,
+        ),
       );
     }
 
@@ -472,20 +500,21 @@ window.__ModuleLoader__.load({
     }
 
     // ---------- panel ----------
-    function RunListItem({ v, t, onOpen, onAction, pending }) {
+    function RunListItem({ v, t, onOpen, first }) {
       const info = attentionInfo(t, v.attention);
-      return h('div', { style: S.card },
-        h('div', { style: S.row },
-          h('span', { style: S.badge }, t(`mode.${v.mode}`)),
-          h('strong', { style: { fontSize: '13px', flex: '1 1 200px', minWidth: 0 }, title: v.title }, v.title),
-          h('span', { style: { ...S.chip, color: v.attention ? C.warning : C.sub } }, progressText(t, v)),
-          h('span', { style: S.meta }, fmtTime(v.updatedAt)),
+      const status = info ? info.title : progressText(t, v);
+      return h('button', {
+        type: 'button', 'data-boost-teamwork': 'run-row', 'data-run-id': v.id, onClick: () => onOpen(v.id),
+        style: { ...S.listRow, borderTop: first ? 'none' : `1px solid ${C.border}` },
+      },
+        h('span', { style: { display: 'flex', alignItems: 'baseline', gap: '8px', width: '100%', minWidth: 0 } },
+          h('strong', { style: { flex: '1 1 auto', minWidth: 0, fontSize: '13px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: v.title }, v.title),
+          h('time', { style: { ...S.meta, flex: '0 0 auto' }, title: fmtTime(v.updatedAt) }, fmtRelativeTime(v.updatedAt, t)),
         ),
-        info ? h('div', { style: { fontSize: '12px', color: C.warning, marginTop: '4px' } }, info.title) : null,
-        h('div', { style: { ...S.row, marginTop: '6px' } },
-          h(ActionButtons, { view: v, t, pending: pending && pending.startsWith(v.id) ? pending.slice(v.id.length + 1) : null, onAction: (verb) => onAction(v.id, verb) }),
-          h('span', { style: { flex: '1 1 auto' } }),
-          h('button', { type: 'button', style: S.btn, onClick: () => onOpen(v.id) }, t('panel.open')),
+        h('span', { style: { display: 'flex', alignItems: 'center', gap: '6px', width: '100%', minWidth: 0 } },
+          h('span', { style: S.badge }, t(`mode.${v.mode}`)),
+          h('span', { style: { fontSize: '12px', flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: info ? C.warning : C.sub }, title: status }, status),
+          h('span', { style: { ...S.meta, flex: '0 0 auto' }, 'aria-hidden': 'true' }, '→'),
         ),
       );
     }
@@ -587,14 +616,20 @@ window.__ModuleLoader__.load({
       const [selectedId, setSelectedId] = React.useState(null);
       const [pending, setPending] = React.useState(null);
       const [err, setErr] = React.useState(null);
+      const runs = snap.runs || [];
       React.useEffect(() => {
         store.setPanelOpen(true);
         return () => store.setPanelOpen(false);
       }, []);
-      const runs = snap.runs || [];
+      React.useEffect(() => {
+        const target = snap.focusRunId;
+        if (!target) return;
+        if (runs.some((v) => v.id === target)) setSelectedId(target);
+        store.clearFocusRun();
+      }, [snap.focusRunId, runs]);
       const waiting = runs.filter((v) => !!v.attention);
       const running = runs.filter((v) => !v.attention && !ended(v));
-      const finished = runs.filter((v) => ended(v));
+      const finished = runs.filter((v) => !v.attention && ended(v));
       const selected = selectedId ? runs.find((v) => v.id === selectedId) : null;
       const runAction = async (runId, verb) => {
         setPending(`${runId}:${verb}`); setErr(null);
@@ -604,7 +639,9 @@ window.__ModuleLoader__.load({
         if (items.length === 0) return null;
         return h('div', { key },
           h('div', { style: S.section }, `${t(key)} · ${items.length}`),
-          items.map((v) => h(RunListItem, { key: v.id, v, t, onOpen: setSelectedId, onAction: runAction, pending })),
+          h('div', { style: S.list },
+            items.map((v, index) => h(RunListItem, { key: v.id, v, t, onOpen: setSelectedId, first: index === 0 })),
+          ),
         );
       };
       return h('div', { 'data-boost-teamwork': 'panel', style: S.page },
@@ -706,7 +743,7 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID, locale: NS }, OrchestrationPanel));
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
           name: 'sidebar.panellist', id: PANEL_ID, order: 20, label: () => 'Boost + Teamwork',
-        }, () => h('span', { 'aria-hidden': true, style: { fontSize: '14px' } }, '⚡')));
+        }, BoostTeamworkIcon));
         ctx.inject(['actionCards'], (scope) => {
           const reg = (scope.get && scope.get('actionCards')) || scope.actionCards;
           if (!reg || typeof reg.register !== 'function') return;
