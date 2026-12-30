@@ -15,6 +15,8 @@ function makeGitRepo() {
   fs.mkdirSync(path.join(src, 'tests'), { recursive: true });
   fs.writeFileSync(path.join(src, 'tests', 'a.test.js'), 'assert(true)', 'utf8');
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: src });
+  execFileSync('git', ['config', 'user.name', 't'], { cwd: src });
+  execFileSync('git', ['config', 'user.email', 't@t'], { cwd: src });
   execFileSync('git', ['add', '-A'], { cwd: src });
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init'], { cwd: src });
   return src;
