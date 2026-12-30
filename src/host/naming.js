@@ -9,12 +9,18 @@ const ROLE_ALIAS = {
   boost_investigator_worker: 'investigator',
   teamwork_orchestrator: 'orchestrator',
   teamwork_worker: 'worker',
-  teamwork_explorer: 'explorer',
   teamwork_reviewer: 'reviewer',
   teamwork_challenger: 'challenger',
   teamwork_test_writer: 'test-writer',
+  teamwork_spec_miner: 'spec-miner',
+  teamwork_spec_reviewer: 'spec-reviewer',
+  teamwork_victory_auditor: 'victory-auditor',
 };
-const PHASE_ALIAS = { plan: 'plan', implement: 'impl', repair: 'repair', handoff: 'handoff', 'plan-successor': 'succ' };
+const PHASE_ALIAS = {
+  plan: 'plan', implement: 'impl', repair: 'repair', handoff: 'handoff', 'plan-successor': 'succ',
+  replan: 'replan', spec: 'spec', 'spec-revise': 'sprev', 'spec-review': 'srev',
+  final: 'final', final_repair: 'frepair', victory_audit: 'victory',
+};
 
 let nonceCounter = 0;
 export function freshNonce() {

@@ -4,9 +4,10 @@
 // (via RunRuntime). User-decision actions are never exposed as model tools.
 import { Orchestrator } from './engine.js';
 import { createUserMessage } from './message.js';
-import { HostAdapter, READ_ONLY_DENY_TOOLS, isReadOnlyDispatch } from './adapter.js';
+import { HostAdapter, denyToolsForRole, restrictedRoleOf } from './adapter.js';
 import { RunRuntime } from './runtime.js';
 import { activationName, freshNonce } from './naming.js';
+import { BOOST, TEAMWORK } from '../prompts/roles.js';
 
 export { activationName, freshNonce };
 
@@ -173,19 +174,26 @@ export function apply(ctx, config = {}) {
     });
   } catch (e) { ctx.logger?.warn?.(`[boost-teamwork] routes not registered: ${e?.message || e}`); }
 
-  // ---------- read-only hard guard (unchanged behaviour) ----------
+  // ---------- restricted-role hard guard (synchronous, authoritative) ----------
+  let guardInstalled = false;
   try {
     ctx.effect(() => ctx.tools.guard((exec) => {
-      if (!READ_ONLY_DENY_TOOLS.has(exec.name) || !exec.agent) return undefined;
+      if (!exec.name || !exec.agent) return undefined;
       try {
         const names = ctx.get('subagents')?.namesOf?.(exec.agent);
-        if (names && isReadOnlyDispatch(names.self)) {
-          return { reason: `read-only role ${names.self.split('/').pop()} cannot use ${exec.name}`, info: { code: 'BOOST_TEAMWORK_READ_ONLY', name: 'ReadOnlyRoleError' } };
+        const self = names?.self ? String(names.self).split('/').pop() : undefined;
+        const role = restrictedRoleOf(self);
+        if (!role) return undefined;
+        if (denyToolsForRole(role).has(exec.name)) {
+          return { reason: `restricted role ${self} cannot use ${exec.name}`, info: { code: 'BOOST_TEAMWORK_READ_ONLY', name: 'ReadOnlyRoleError' } };
         }
       } catch { /* namesOf needs a live tree; ignore */ }
       return undefined;
     }));
-  } catch (e) { ctx.logger?.warn?.(`[boost-teamwork] read-only guard install failed: ${e?.message || e}`); }
+    guardInstalled = true;
+  } catch (e) { ctx.logger?.warn?.(`[boost-teamwork] restricted-role guard install failed: ${e?.message || e}`); }
+  // Fail closed: the adapter refuses restricted activations until this is true.
+  adapter.markGuardReady(guardInstalled);
 
   // ---------- restart recovery ----------
   const recovered = engine.recoverAll();
@@ -198,7 +206,16 @@ export function apply(ctx, config = {}) {
     maxImprovementRounds: overrides.improvementRounds ?? config.maxImprovementRounds ?? 1,
     maxImprovementsCap: config.maxImprovementsCap ?? 2,
     maxActivations: config.maxActivations ?? 12,
-    maxMilestoneRepairs: config.maxMilestoneRepairs ?? 2,
+    ...(config.activationBudgetStep !== undefined ? { activationBudgetStep: config.activationBudgetStep } : {}),
+    maxRepairRounds: config.maxRepairRounds ?? 32,
+    repairBudgetStep: config.repairBudgetStep ?? 32,
+    maxActivationsPerRun: config.maxActivationsPerRun ?? 400,
+    maxContractRetries: config.maxContractRetries ?? 2,
+    maxSpecRounds: config.maxSpecRounds ?? 2,
+    specRoundStep: config.specRoundStep ?? 2,
+    specPhase: config.specPhase ?? 'auto',
+    victoryAudit: config.victoryAudit ?? 'auto',
+    gateCommandTimeoutMs: config.gateCommandTimeoutMs ?? 300000,
     maxMilestonesPerRun: config.maxMilestonesPerRun ?? 12,
     successionAfterSpawns: config.successionAfterSpawns ?? 32,
     artifactMode: config.artifactMode ?? 'full',
@@ -214,6 +231,7 @@ export function apply(ctx, config = {}) {
       details: cardDetailsSchema,
       verbs: {
         approve: { writes: true }, continue: { writes: true }, accept: {}, abort: {}, retryMilestone: { writes: true },
+        mergeWorktree: { writes: true }, cleanupWorktree: { writes: true },
       },
       statusGuidance: 'Boost/Teamwork decision cards: the recorded phase is the user action applied to the run. The user approves or decides; the model must not claim a decision the user did not make.',
       statusFields: ['runId', 'resultState'],
@@ -250,6 +268,9 @@ export function apply(ctx, config = {}) {
         if (!task) return { kind: 'error', text: '用法：/boost <任务描述>' };
         const run = engine.startBoost({ task, sessionId: invocation.agent.id, policy: policyOf() });
         const wakeText = [
+          BOOST.triage,
+          '',
+          '---',
           'Boost run started in this session. Follow the Boost orchestrator protocol:',
           '1) Do not explore or plan before triage. Call bt_boost_triage with run_id, route (solo | coder | investigator) and reasoning.',
           '2) The host drives the pipeline automatically and will wake you when the report is ready for verification; call bt_boost_verify then.',
@@ -269,11 +290,11 @@ export function apply(ctx, config = {}) {
     yield ctx.commands.register({
       name: 'teamwork',
       description: 'Teamwork: scoping interview then long-horizon multi-milestone agent team.',
-      input: { hint: '[skip-interview] [mode=development|demo|benchmark] [path=general|focused] <goal>' },
+      input: { hint: '[skip-interview] [mode=development|demo|benchmark] [path=general|focused] [spec=on|off] [victory=on|off] <goal>' },
       handler(invocation) {
         const raw = invocation.rawInput.trim();
         if (!raw) return { kind: 'error', text: '用法：/teamwork <目标描述>' };
-        let rest = raw; const flags = { skipInterview: false, mode: undefined, path: undefined }; const errors = [];
+        let rest = raw; const flags = { skipInterview: false, mode: undefined, path: undefined, spec: undefined, victory: undefined }; const errors = [];
         for (;;) {
           const m = /^\[([^\]]+)\]\s*(.*)$/su.exec(rest);
           if (!m) break;
@@ -281,16 +302,25 @@ export function apply(ctx, config = {}) {
           if (token === 'skip-interview') flags.skipInterview = true;
           else if (token.startsWith('mode=')) flags.mode = token.slice(5);
           else if (token.startsWith('path=')) flags.path = token.slice(5);
+          else if (token.startsWith('spec=')) flags.spec = token.slice(5);
+          else if (token.startsWith('victory=')) flags.victory = token.slice(8);
           else { errors.push(`unknown flag [${token}]`); break; }
           rest = m[2];
         }
         if (flags.mode && !['development', 'demo', 'benchmark'].includes(flags.mode)) errors.push(`invalid integrity mode "${flags.mode}"`);
         if (flags.path && !['general', 'focused', 'review'].includes(flags.path)) errors.push(`path "${flags.path}" is not supported yet (supported: general, focused)`);
+        if (flags.spec && !['on', 'off'].includes(flags.spec)) errors.push(`invalid spec flag "${flags.spec}" (use on|off)`);
+        if (flags.victory && !['on', 'off'].includes(flags.victory)) errors.push(`invalid victory flag "${flags.victory}" (use on|off)`);
         if (errors.length) return { kind: 'error', text: errors.join('; ') };
         const goal = rest.trim();
         if (!goal) return { kind: 'error', text: '用法：/teamwork <目标描述>' };
         const run = engine.startTeamwork({
-          goal, sessionId: invocation.agent.id, policy: policyOf(), mode: flags.mode || 'development',
+          goal, sessionId: invocation.agent.id,
+          policy: policyOf({
+            ...(flags.spec ? { specPhase: flags.spec } : {}),
+            ...(flags.victory ? { victoryAudit: flags.victory } : {}),
+          }),
+          mode: flags.mode || 'development',
           executionPath: flags.path || 'general', skipInterview: flags.skipInterview,
         });
         engine.transition(run.id, { type: 'start', skipInterview: flags.skipInterview });
@@ -299,6 +329,9 @@ export function apply(ctx, config = {}) {
           return { kind: 'success', text: `Teamwork 运行已创建：${run.id}（跳过访谈，正在自动创建 worktree 并开始）。` };
         }
         const wakeText = [
+          TEAMWORK.interviewer,
+          '',
+          '---',
           `Teamwork run ${run.id} started. Follow the Teamwork Phase 1 scoping interview protocol:`,
           'Ask only the genuinely missing high-impact questions (conversation or structured questions), then call bt_teamwork_draft with run_id and the full promptDraft.',
           'After bt_teamwork_draft returns, end THAT turn with a short summary for the user and exactly ONE fenced action-card block using the returned runId/promptDraftHash (decision "draft-approval").',
@@ -314,7 +347,7 @@ export function apply(ctx, config = {}) {
     });
   });
 
-  // ---------- model tools (session-owned, only the four permitted tools) ----------
+  // ---------- model tools ----------
   const textOut = () => ({
     schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } },
     render: (_args, value) => [{ type: 'text', text: String(value.text) }],
@@ -416,5 +449,49 @@ export function apply(ctx, config = {}) {
     },
   }));
 
-  ctx.logger?.info?.(`[boost-teamwork] commands + 4 tools registered`);
+  ctx.effect(() => ctx.tools.register({
+    name: 'bt_submit_report',
+    description: 'Submit the structured JSON report for an active Teamwork orchestration dispatch: the milestone plan (orchestrator) or the gate verdict (test writer / reviewer / challenger). Required before finishing; malformed or invalid reports are rejected with errors so the report can be corrected.',
+    parameters: {
+      run_id: { type: 'string', required: true, description: 'Teamwork run id.' },
+      json: { type: 'string', required: true, description: 'Report JSON object as text. plan: {"milestones":[...]}. gate: {"verdict":"pass|revise|reject","findings":[...],"evidence":[...]}.' },
+    },
+    output: textOut(),
+    async execute(args, exec) {
+      const run = engine.get(String(args.run_id ?? ''));
+      const res = adapter.submitReport(exec?.agent?.id, String(args.run_id ?? ''), String(args.json ?? ''), {
+        ledger: run?.commandEvidence || null,
+      });
+      if (!res.ok) return { text: `report rejected: ${res.errors.join('; ')}` };
+      const summary = res.kind === 'plan'
+        ? `plan with ${res.report.milestones.length} milestone(s)`
+        : `gate verdict=${res.report.verdict}`;
+      return { text: `report accepted (${summary})` };
+    },
+  }));
+
+  ctx.effect(() => ctx.tools.register({
+    name: 'bt_run_command',
+    description: 'Run a gate/test/audit command in the Teamwork run worktree and record it in the host command ledger. Only active verification dispatches (test writer, challenger, victory auditor) may call it. Returns an evidenceId, exitCode and output summary; cite the evidenceId in bt_submit_report evidence for passing verdicts.',
+    parameters: {
+      run_id: { type: 'string', required: true, description: 'Teamwork run id.' },
+      cmd: { type: 'string', required: true, description: 'Shell command to execute in the run worktree.' },
+    },
+    output: textOut(),
+    async execute(args, exec) {
+      const res = runtime.runGateCommand(exec?.agent?.id, String(args.run_id ?? ''), String(args.cmd ?? ''));
+      if (!res.ok) return { text: `command rejected: ${(res.errors || ['unknown error']).join('; ')}` };
+      const lines = [
+        `evidenceId=${res.evidenceId} exitCode=${res.exitCode === null ? 'null' : res.exitCode}${res.timedOut ? ' timedOut=true' : ''}`,
+        'Cite this evidenceId in bt_submit_report evidence; a pass requires a host-recorded command with exitCode 0.',
+        '--- stdout (tail) ---',
+        res.stdout || '(empty)',
+        '--- stderr (tail) ---',
+        res.stderr || '(empty)',
+      ];
+      return { text: lines.join('\n') };
+    },
+  }));
+
+  ctx.logger?.info?.(`[boost-teamwork] commands + 6 tools registered`);
 }

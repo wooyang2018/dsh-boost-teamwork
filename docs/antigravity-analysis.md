@@ -130,8 +130,8 @@
 | Interviewer 九步 Prompt Crafting（what/how、验证、验收判据、最小需求、禁止项映射完整性模式、R1..、跳过访谈） | 采用，重写 interviewer 提示词；host 用 `bt_teamwork_draft` 提交，用户在对话卡片/面板上批准 | 官方写入 `prompt_draft.md`；我们用工具提交并在 run 状态中保存 `promptDraft` |
 | Orchestrator 3 阶段 SWE 循环（Spec → Implement/Test → 并行 Gate 1/2），≤32 轮修复 | 采用其行为并写入 orchestrator 提示词；host 当前用里程碑 DAG 驱动（orchestrator 返回计划 JSON，host 依次激活 worker、门禁） | 见 §4 的扁平化说明 |
 | Gate 1 = test writer 跑规范 build/test 写 `GATE_RESULT.md`；Gate 2 = reviewer 分片 + challenger 分片 | **已接入**：`rolesForGate` 返回 `teamwork_test_writer` + `teamwork_reviewer` + `teamwork_challenger`（benchmark 为 2 reviewer + 1 challenger），门禁输出 JSON 裁决 | 分片仍按 `general`/`focused`/`benchmark` 固定档位，未按 500KB 动态计算 |
-| Victory Auditor 三阶段、零共享上下文、VICTORY CONFIRMED/REJECTED | 提示词保留为官方角色蓝图（`TEAMWORK.victoryAuditor`） | **General 路径不再派发**：全部里程碑通过 Gate 1/2 后直接 `finalize` 为 `completed`，与官方一致 |
-| Spec miner / Spec reviewer 角色 | 提示词蓝图（`specMiner`、`specReviewer`）保留；host 当前把 spec 作为 orchestrator 计划/上下文的一部分 | 尚未接入宿主调度 |
+| Victory Auditor 三阶段、零共享上下文、VICTORY CONFIRMED/REJECTED | 已接入为**条件式终审**：`benchmark`/`demo`（或 `[victory=on]`）在最终树门禁通过后派发 `teamwork_victory_auditor`，要求账本命令证据；reject → final_repair → 重验 | `development` 默认不派发，与小任务上的 final gate 不重复；与官方 General 默认路径保持一致 |
+| Spec miner / Spec reviewer 角色 | 已接入：多里程碑计划或 `benchmark`（或 `[spec=on]`）下，宿主先落盘 ORIGINAL_REQUEST.md，specMiner 写 SPEC.md，全新只读 specReviewer 评审，通过后 orchestrator 据 SPEC 重新提交计划 | `[spec=off]` 可关闭；`maxSpecRounds` 默认 2，耗尽进人工门 |
 | amend / reviewGate / protected-tests / 终审预算（早期非官方机制） | 不属于官方 General 流程，已退役：`contract.js` 删除，`amend`、`reviewGate`、`milestone_human_gate`、`protected_*`、`final_audit` 事件与配置全部移除 | 对应测试同步更新 |
 | 报告格式（Skepticism Disclaimer 五段） | 写入 Boost 改进/调查提示词；gate/plan 角色额外给出宿主可解析的 JSON 约定 | 因为 host 用 `parseJsonFromSummary` 解析 plan 与 verdict |
 
@@ -141,7 +141,7 @@
 2. **隔离**：官方默认 `Workspace='inherit'` 共享工作区（只在需要时用 branch/share）；本插件 Teamwork 按要求改为**仅 Git worktree**（分支 + 仓库外检出），Boost 仍共享工作区。
 3. **状态与恢复**：官方靠 `ORIGINAL_REQUEST.md`、`BRIEFING.md`、`progress.md` 等文件与对话历史；本插件额外有每 run 的 JSONL 哈希链日志、纯函数状态机与重启回放（DSH 宿主侧的持久化选择）。
 4. **范围收敛**：官方 Teamwork 有 6 条路由、大量 `teamwork_*` 角色与 Pipeline/Swarm；本插件只实现 General 类的编码/研究/运维工作（以及用于质量分层的 focused 路径），不实现 Lean 4 形式化、数学证明、文档评审、代码库优化与多拓扑 Pipeline。
-5. **终局复核**：已与官方对齐——General 路径由 Gate 1（test writer）与 Gate 2（reviewer + challenger）验收，全部里程碑通过后直接完成，不另派 victory auditor；`auditor`/`victoryAuditor` 提示词仅作为官方角色蓝图保留。
+5. **终局复核**：General 路径由 Gate 1（test writer）与 Gate 2（reviewer + challenger）验收；本插件在完成前增加最终树全量门禁，并在 `benchmark`/`demo`（或 `[victory=on]`）时派发零信任 `victoryAuditor` 做需求矩阵、完整性与独立复跑审计；`development` 默认跳过，`auditor`/`sentinel`/`explorer` 等不可达蓝图已删除。
 6. **退役机制**：早期从外部项目借鉴的 `amend`、`reviewGate`、`protected-tests`/三态裁决、终审预算已整体移除，Teamwork 只保留官方核心循环。
 
 ## 5. 来源说明

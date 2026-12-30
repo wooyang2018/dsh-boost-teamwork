@@ -32,7 +32,7 @@ window.__ModuleLoader__.load({
       'panel.boost.round': '轮次：{round} · 改进 {imps}/{max}', 'panel.boost.attempts': '尝试记录', 'panel.boost.verdicts': 'Lead 验证',
       'panel.teamwork': 'Teamwork 详情', 'panel.teamwork.mode': '完整性模式：{mode}', 'panel.teamwork.path': '执行路径：{path}',
       'panel.teamwork.gen': '第 {gen} 代编排', 'panel.prompt': '规格草案', 'panel.prompt.empty': '尚未提交草案',
-      'panel.budget': '预算', 'panel.budget.activations': '激活 {used}/{total}', 'panel.budget.repairs': '每里程碑返工上限 {max} 次',
+      'panel.budget': '预算', 'panel.budget.activations': '激活 {used}/{total}', 'panel.budget.repairs': '返工轮次 {used}/{max}',
       'panel.endedMore': '仅显示最近 50 条已结束运行',
       'progress.boost.requested': '等待路由', 'progress.boost.solo': '直接回答', 'progress.boost.round0': '第 0 轮 · {route}',
       'progress.boost.improving': '改进轮 {round}/{total}', 'progress.boost.verifying': '验证中 · 第 {round} 轮',
@@ -41,6 +41,9 @@ window.__ModuleLoader__.load({
       'progress.teamwork.approved': '即将开始', 'progress.teamwork.planning': '规划中', 'progress.teamwork.milestone-active': '里程碑 {index}/{total} · {title}',
       'progress.teamwork.milestone-review': '里程碑 {index}/{total} · 门禁评审中', 'progress.teamwork.milestone-needs-revision': '里程碑 {index}/{total} · 待返工',
       'progress.teamwork.milestone-rejected': '里程碑 {index}/{total} · 返工耗尽', 'progress.teamwork.orchestrating': '里程碑 {approved}/{total} 已通过', 'progress.teamwork.awaiting': '等待你的决定',
+      'progress.teamwork.final-review': '最终树门禁验证中', 'progress.teamwork.final-repair': '最终树门禁未通过 · 修复中',
+      'progress.teamwork.spec-mining': '规格挖掘中（SPEC.md）', 'progress.teamwork.spec-review': '独立规格评审中',
+      'progress.teamwork.replan': '依据 SPEC 重新校验计划中', 'progress.teamwork.victory-audit': '零信任终审中（Victory Auditor）',
       'progress.teamwork.completed': '已完成', 'progress.teamwork.aborted': '已终止', 'progress.teamwork.state': '{state}',
       'attention.teamwork-draft-approval.title': '规格草案待你批准',
       'attention.teamwork-draft-approval.desc': '审阅上面的规格草案；批准后将创建独立 worktree 并开始团队执行。',
@@ -53,12 +56,19 @@ window.__ModuleLoader__.load({
       'attention.boost-improve-failed.title': '改进轮失败', 'attention.boost-improve-failed.desc': '改进轮未能完成。可继续改进、接受当前结果或终止。',
       'attention.boost-lead-rejected.title': 'Lead 验证未通过', 'attention.boost-lead-rejected.desc': '验证被拒绝。可继续改进、接受当前结果或终止。',
       'attention.boost-budget-exhausted.title': '改进预算已用尽', 'attention.boost-budget-exhausted.desc': '可再继续一轮改进、接受当前结果或终止。',
+      'attention.boost-activation-budget.title': '激活预算已用尽', 'attention.boost-activation-budget.desc': '可继续（追加一轮激活预算）或终止运行。',
+      'attention.teamwork-repair-budget.title': '返工轮次预算已用尽', 'attention.teamwork-repair-budget.desc': '已用 {repairRounds}/{maxRepairRounds} 轮。可继续（追加预算）或终止运行。',
+      'attention.teamwork-activation-budget.title': '激活预算已用尽', 'attention.teamwork-activation-budget.desc': '已用 {activations}/{maxActivations} 次。可继续（追加预算）或终止运行。',
+      'attention.teamwork-contract-failed.title': '模型报告不合规', 'attention.teamwork-contract-failed.desc': '已重试仍不满足结构化报告契约（{humanReason}）。可继续重试或终止运行。',
+      'attention.teamwork-spec-failed.title': '规格评审未通过', 'attention.teamwork-spec-failed.desc': '已产出 {specRounds}/{maxSpecRounds} 版 SPEC.md 仍未通过独立评审。可继续（追加轮次）或终止运行。',
+      'attention.teamwork-worktree-merge.title': '运行已完成，等待合并', 'attention.teamwork-worktree-merge.desc': '分支 {branch} 已验证通过。点击可将它合并回 {baseBranch}（不会推送，冲突会自动中止）。',
+      'attention.teamwork-worktree-cleanup.title': '已合并，可清理工作树', 'attention.teamwork-worktree-cleanup.desc': '分支 {branch} 已合并。可安全移除 worktree 并删除已合并分支；不会强制删除未合并分支。',
       'attention.boost-awaiting-human.title': 'Boost 等待你的决定', 'attention.boost-awaiting-human.desc': '原因：{humanReason}',
       'action.approve': '批准并开始', 'action.accept': '接受当前结果', 'action.abort': '终止运行', 'action.continue': '继续',
       'action.continueRepair': '继续修复', 'action.continueBoost': '继续改进', 'action.retryBoost': '重试', 'action.retryMilestone': '重试该里程碑',
-      'action.retryRepair': '再次返工', 'disabled.session-not-live': '请先打开来源会话',
+      'action.retryRepair': '再次返工', 'action.mergeWorktree': '合并到基线分支', 'action.cleanupWorktree': '清理工作树与分支', 'disabled.session-not-live': '请先打开来源会话',
       'card.loading': '正在读取运行状态…', 'card.missing': '找不到对应的运行，可能已被清理。', 'card.stale': '运行状态已更新，请以最新卡片或运行面板为准。',
-      'card.updated': '草案已更新，请以最新的批准卡片为准。', 'card.waiting': '正在提交…', 'card.error': '操作未生效：{reason}',
+      'card.updated': '草案已更新，请以最新的批准卡片为准。', 'card.waiting': '正在提交…', 'card.error': '操作未生效：{reason}', 'card.processed': '已处理：{phase}',
       'card.phase.approve': '已批准', 'card.phase.continue': '已继续', 'card.phase.accept': '已接受', 'card.phase.abort': '已终止',
       'card.phase.retryMilestone': '已重试', 'card.hint': '当前动作由运行状态决定；完成操作后此卡片会更新。',
       'refusal.invalid-state': '状态已变化或动作不可用', 'refusal.hash-mismatch': '草案已更新，请查看最新卡片', 'refusal.session-not-live': '请先打开来源会话',
@@ -66,6 +76,7 @@ window.__ModuleLoader__.load({
       'refusal.forbidden': '无权操作该运行', 'refusal.unknown': '未知的卡片', 'refusal.unavailable': '当前不可用', 'refusal.not-live-root': '会话不可用',
       'refusal.access-denied': '无访问权限', 'refusal.read-only': '当前会话为只读', 'refusal.closing': '插件正在卸载', 'refusal.transport': '网络请求失败', 'refusal.error': '操作失败',
       'bar.expand': '展开', 'bar.collapse': '收起', 'bar.panel': '在面板中查看', 'bar.working': '处理中…',
+      'bar.retrying': '连接中断，正在重连；恢复前每 5 秒刷新一次状态',
       'timeline.start': '开始', 'timeline.draft_ready': '草案已提交', 'timeline.approve': '已批准', 'timeline.worktree_ready': '工作区已创建 {branch}',
       'timeline.orchestrator_started': '编排者已启动', 'timeline.plan': '里程碑计划已生成（{count} 个）', 'timeline.milestone_started': '里程碑 {id} 开始',
       'timeline.milestone_review': '里程碑 {id} 进入门禁评审', 'timeline.gate_result': '里程碑 {id} 门禁：{verdicts}',
@@ -73,6 +84,15 @@ window.__ModuleLoader__.load({
       'timeline.worker_failed': 'worker 执行失败（{milestoneId}）', 'timeline.cancel': '运行已终止', 'timeline.solo_done': '直接回答完成',
       'timeline.route': '路由：{route}', 'timeline.round0_done': '第 0 轮完成（{role}，{status}）', 'timeline.improve_done': '改进轮完成（{role}，{status}）',
       'timeline.lead_verify': 'Lead 验证：{verdict}',
+      'timeline.plan_invalid': '计划报告不合规（{count} 项错误），重试中', 'timeline.plan_successor': '继任计划已合并（新增 {count} 个里程碑）',
+      'timeline.gate_invalid': '里程碑 {id} 门禁报告不合规（{failures}），重试门禁', 'timeline.final_gate_result': '最终树门禁：{verdicts}',
+      'timeline.final_gate_invalid': '最终树门禁报告不合规（{failures}），重试门禁', 'timeline.final_repair_started': '最终树返工开始',
+      'timeline.final_repair_done': '最终树返工完成', 'timeline.budget_exhausted': '预算已用尽，等待你的决定', 'timeline.stalled': '无法继续推进，等待你的决定',
+      'timeline.command_evidence': '门禁命令记录 {evidenceId}：{role} · {cmd}（退出码 {exitCode}）', 'timeline.spec_drafted': 'SPEC.md 已产出（第 {round} 轮）',
+      'timeline.spec_review_result': '规格评审：{verdict}', 'timeline.spec_invalid': '规格阶段报告不合规，重试中',
+      'timeline.plan_revalidated': '计划已依据 SPEC 重新校验（{count} 个里程碑）', 'timeline.victory_audit_result': 'Victory Auditor：{verdict}',
+      'timeline.victory_audit_invalid': '终审报告不合规，重试中', 'timeline.worktree_merged': '已合并到 {branch}（{commit}）',
+      'timeline.worktree_cleaned': 'worktree 与已合并分支已清理',
       'command.boost': 'Boost 任务', 'command.teamwork': 'Teamwork 目标', 'command.running': '执行中…',
     };
     const EN = {
@@ -93,7 +113,7 @@ window.__ModuleLoader__.load({
       'panel.boost.round': 'Round {round} · improvements {imps}/{max}', 'panel.boost.attempts': 'Attempts', 'panel.boost.verdicts': 'Lead verdicts',
       'panel.teamwork': 'Teamwork details', 'panel.teamwork.mode': 'Integrity mode: {mode}', 'panel.teamwork.path': 'Execution path: {path}',
       'panel.teamwork.gen': 'Orchestrator generation {gen}', 'panel.prompt': 'Prompt draft', 'panel.prompt.empty': 'No draft submitted yet',
-      'panel.budget': 'Budgets', 'panel.budget.activations': 'Activations {used}/{total}', 'panel.budget.repairs': 'Repairs per milestone ≤ {max}',
+      'panel.budget': 'Budgets', 'panel.budget.activations': 'Activations {used}/{total}', 'panel.budget.repairs': 'Repair rounds {used}/{max}',
       'panel.endedMore': 'Showing the latest 50 finished runs',
       'progress.boost.requested': 'Routing', 'progress.boost.solo': 'Direct answer', 'progress.boost.round0': 'Round 0 · {route}',
       'progress.boost.improving': 'Improvement {round}/{total}', 'progress.boost.verifying': 'Verifying · round {round}',
@@ -102,6 +122,9 @@ window.__ModuleLoader__.load({
       'progress.teamwork.approved': 'Starting', 'progress.teamwork.planning': 'Planning', 'progress.teamwork.milestone-active': 'Milestone {index}/{total} · {title}',
       'progress.teamwork.milestone-review': 'Milestone {index}/{total} · gate review', 'progress.teamwork.milestone-needs-revision': 'Milestone {index}/{total} · needs revision',
       'progress.teamwork.milestone-rejected': 'Milestone {index}/{total} · rejected', 'progress.teamwork.orchestrating': '{approved}/{total} milestones approved', 'progress.teamwork.awaiting': 'Waiting for you',
+      'progress.teamwork.final-review': 'Final-tree gates running', 'progress.teamwork.final-repair': 'Final-tree gates failed · repairing',
+      'progress.teamwork.spec-mining': 'Mining SPEC.md', 'progress.teamwork.spec-review': 'Independent spec review',
+      'progress.teamwork.replan': 'Re-validating plan against SPEC.md', 'progress.teamwork.victory-audit': 'Zero-trust victory audit',
       'progress.teamwork.completed': 'Completed', 'progress.teamwork.aborted': 'Stopped', 'progress.teamwork.state': '{state}',
       'attention.teamwork-draft-approval.title': 'Prompt draft awaiting your approval',
       'attention.teamwork-draft-approval.desc': 'Review the prompt draft above. Approving creates an isolated worktree and starts the team.',
@@ -114,12 +137,19 @@ window.__ModuleLoader__.load({
       'attention.boost-improve-failed.title': 'Improvement round failed', 'attention.boost-improve-failed.desc': 'The improvement round did not complete. Continue, accept, or stop.',
       'attention.boost-lead-rejected.title': 'Lead verification rejected', 'attention.boost-lead-rejected.desc': 'Continue improving, accept the current result, or stop.',
       'attention.boost-budget-exhausted.title': 'Improvement budget exhausted', 'attention.boost-budget-exhausted.desc': 'Continue one more improvement round, accept, or stop.',
+      'attention.boost-activation-budget.title': 'Activation budget exhausted', 'attention.boost-activation-budget.desc': 'Continue to grant another activation allowance, or stop the run.',
+      'attention.teamwork-repair-budget.title': 'Repair budget exhausted', 'attention.teamwork-repair-budget.desc': 'Used {repairRounds}/{maxRepairRounds} repair rounds. Continue to grant more budget, or stop the run.',
+      'attention.teamwork-activation-budget.title': 'Activation budget exhausted', 'attention.teamwork-activation-budget.desc': 'Used {activations}/{maxActivations} activations. Continue to grant more budget, or stop the run.',
+      'attention.teamwork-contract-failed.title': 'Structured report rejected', 'attention.teamwork-contract-failed.desc': 'Retries did not produce a valid structured report ({humanReason}). Continue to retry or stop the run.',
+      'attention.teamwork-spec-failed.title': 'Spec review rejected', 'attention.teamwork-spec-failed.desc': 'After {specRounds}/{maxSpecRounds} SPEC.md drafts the independent review still requests changes. Continue to grant more rounds or stop the run.',
+      'attention.teamwork-worktree-merge.title': 'Run completed — ready to merge', 'attention.teamwork-worktree-merge.desc': 'Branch {branch} passed verification. Merge it into {baseBranch} (no push; conflicts abort safely).',
+      'attention.teamwork-worktree-cleanup.title': 'Merged — ready to clean up', 'attention.teamwork-worktree-cleanup.desc': 'Branch {branch} is merged. Remove the worktree and delete the merged branch safely (never force-delete unmerged work).',
       'attention.boost-awaiting-human.title': 'Boost waiting for you', 'attention.boost-awaiting-human.desc': 'Reason: {humanReason}',
       'action.approve': 'Approve & start', 'action.accept': 'Accept result', 'action.abort': 'Stop run', 'action.continue': 'Continue',
       'action.continueRepair': 'Continue repair', 'action.continueBoost': 'Continue improving', 'action.retryBoost': 'Retry', 'action.retryMilestone': 'Retry milestone',
-      'action.retryRepair': 'Repair again', 'disabled.session-not-live': 'Open the source session first',
+      'action.retryRepair': 'Repair again', 'action.mergeWorktree': 'Merge into base branch', 'action.cleanupWorktree': 'Clean up worktree & branch', 'disabled.session-not-live': 'Open the source session first',
       'card.loading': 'Loading run state…', 'card.missing': 'This run no longer exists.', 'card.stale': 'The run state changed; use the latest card or the run panel.',
-      'card.updated': 'The draft changed; use the latest approval card.', 'card.waiting': 'Submitting…', 'card.error': 'Action not applied: {reason}',
+      'card.updated': 'The draft changed; use the latest approval card.', 'card.waiting': 'Submitting…', 'card.error': 'Action not applied: {reason}', 'card.processed': 'Processed: {phase}',
       'card.phase.approve': 'Approved', 'card.phase.continue': 'Continued', 'card.phase.accept': 'Accepted', 'card.phase.abort': 'Stopped',
       'card.phase.retryMilestone': 'Retried', 'card.hint': 'Actions come from the current run state; this card updates after an action.',
       'refusal.invalid-state': 'State changed or action unavailable', 'refusal.hash-mismatch': 'The draft changed; review the latest card', 'refusal.session-not-live': 'Open the source session first',
@@ -127,10 +157,20 @@ window.__ModuleLoader__.load({
       'refusal.forbidden': 'Not allowed for this run', 'refusal.unknown': 'Unknown card', 'refusal.unavailable': 'Unavailable', 'refusal.not-live-root': 'Session unavailable',
       'refusal.access-denied': 'Access denied', 'refusal.read-only': 'The session is read-only', 'refusal.closing': 'Plugin unloading', 'refusal.transport': 'Network request failed', 'refusal.error': 'Action failed',
       'bar.expand': 'Expand', 'bar.collapse': 'Collapse', 'bar.panel': 'Open in panel', 'bar.working': 'Working…',
+      'bar.retrying': 'Connection lost; reconnecting and refreshing state every 5 seconds until restored',
       'timeline.start': 'Started', 'timeline.draft_ready': 'Draft submitted', 'timeline.approve': 'Approved', 'timeline.worktree_ready': 'Worktree created {branch}',
       'timeline.orchestrator_started': 'Orchestrator started', 'timeline.plan': 'Milestone plan created ({count})', 'timeline.milestone_started': 'Milestone {id} started',
       'timeline.milestone_review': 'Milestone {id} in gate review', 'timeline.gate_result': 'Milestone {id} gates: {verdicts}',
       'timeline.milestone_repair_started': 'Milestone {id} repair started', 'timeline.successor_started': 'Successor orchestrator started', 'timeline.human_decision': 'User decision: {decision}', 'timeline.human_resume': 'User decision: {decision}', 'timeline.milestone_retry': 'Milestone retried',
+      'timeline.plan_invalid': 'Invalid plan report ({count} error(s)), retrying', 'timeline.plan_successor': 'Successor plan merged ({count} new milestone(s))',
+      'timeline.gate_invalid': 'Milestone {id} gate report invalid ({failures}), retrying gates', 'timeline.final_gate_result': 'Final-tree gates: {verdicts}',
+      'timeline.final_gate_invalid': 'Final-tree gate report invalid ({failures}), retrying gates', 'timeline.final_repair_started': 'Final-tree repair started',
+      'timeline.final_repair_done': 'Final-tree repair finished', 'timeline.budget_exhausted': 'Budget exhausted, waiting for you', 'timeline.stalled': 'Cannot advance, waiting for you',
+      'timeline.command_evidence': 'Gate command {evidenceId}: {role} · {cmd} (exit {exitCode})', 'timeline.spec_drafted': 'SPEC.md drafted (round {round})',
+      'timeline.spec_review_result': 'Spec review: {verdict}', 'timeline.spec_invalid': 'Spec-phase report invalid, retrying',
+      'timeline.plan_revalidated': 'Plan re-validated against SPEC.md ({count} milestones)', 'timeline.victory_audit_result': 'Victory Auditor: {verdict}',
+      'timeline.victory_audit_invalid': 'Victory audit report invalid, retrying', 'timeline.worktree_merged': 'Merged into {branch} ({commit})',
+      'timeline.worktree_cleaned': 'Worktree and merged branch cleaned up',
       'timeline.worker_failed': 'Worker failed ({milestoneId})', 'timeline.cancel': 'Run stopped', 'timeline.solo_done': 'Direct answer done',
       'timeline.route': 'Route: {route}', 'timeline.round0_done': 'Round 0 done ({role}, {status})', 'timeline.improve_done': 'Improvement done ({role}, {status})',
       'timeline.lead_verify': 'Lead verdict: {verdict}',
@@ -175,8 +215,10 @@ window.__ModuleLoader__.load({
       let snapshot = { runs: [], connection: 'idle', error: null };
       const listeners = new Set();
       let es = null;
+      let esOpen = false;
       let pollTimer = null;
       let panelOpen = false;
+      let ensurePromise = null;
       const emit = () => { for (const fn of [...listeners]) { try { fn(); } catch { /* ignore */ } } };
       const set = (patch) => { snapshot = { ...snapshot, ...patch }; emit(); };
       const anyUnfinished = (runs) => (runs || []).some((r) => !TERMINAL[r.state]);
@@ -192,7 +234,7 @@ window.__ModuleLoader__.load({
         return body;
       }
       function applySnapshot(data) {
-        snapshot = { ...snapshot, runs: Array.isArray(data?.runs) ? data.runs : [], connection: es ? 'live' : snapshot.connection, error: null };
+        snapshot = { ...snapshot, runs: Array.isArray(data?.runs) ? data.runs : [], connection: esOpen ? 'live' : snapshot.connection, error: null };
         emit();
       }
       function stopPoll() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
@@ -211,6 +253,7 @@ window.__ModuleLoader__.load({
       }
       function closeSSE() {
         if (es) { try { es.close(); } catch { /* ignore */ } es = null; }
+        esOpen = false;
         stopPoll();
         if (snapshot.connection === 'live' || snapshot.connection === 'reconnecting') set({ connection: 'idle' });
       }
@@ -219,33 +262,40 @@ window.__ModuleLoader__.load({
         try {
           const source = new EventSource('/api/boost-teamwork/events');
           es = source;
+          esOpen = false;
           source.addEventListener('snapshot', (ev) => {
             try { applySnapshot(JSON.parse(ev.data)); } catch { /* ignore malformed */ }
             if (!anyUnfinished(snapshot.runs) && !panelOpen) closeSSE();
           });
-          source.onopen = () => { stopPoll(); set({ connection: 'live', error: null }); };
+          source.onopen = () => { if (es !== source) return; esOpen = true; stopPoll(); set({ connection: 'live', error: null }); };
           source.onerror = () => {
             if (es !== source) return;
+            esOpen = false;
             set({ connection: 'reconnecting' });
             if (anyUnfinished(snapshot.runs) || panelOpen) startPoll();
           };
         } catch (e) {
+          esOpen = false;
           set({ connection: 'reconnecting', error: String((e && e.message) || e) });
           startPoll();
         }
       }
-      async function ensure() {
-        try {
-          const data = await fetchJson('/api/boost-teamwork/state');
-          applySnapshot(data);
-          if (anyUnfinished(snapshot.runs) || panelOpen) openSSE();
-          else if (!es) stopPoll();
-          return snapshot;
-        } catch (e) {
-          set({ error: String((e && e.message) || e) });
-          if (anyUnfinished(snapshot.runs)) startPoll();
-          return snapshot;
-        }
+      function ensure() {
+        if (ensurePromise) return ensurePromise;
+        ensurePromise = (async () => {
+          try {
+            const data = await fetchJson('/api/boost-teamwork/state');
+            applySnapshot(data);
+            if (anyUnfinished(snapshot.runs) || panelOpen) openSSE();
+            else if (!es) stopPoll();
+            return snapshot;
+          } catch (e) {
+            set({ error: String((e && e.message) || e) });
+            if (anyUnfinished(snapshot.runs)) startPoll();
+            return snapshot;
+          }
+        })().finally(() => { ensurePromise = null; });
+        return ensurePromise;
       }
       function setPanelOpen(open) {
         panelOpen = !!open;
@@ -292,6 +342,8 @@ window.__ModuleLoader__.load({
       if (verb === 'accept') return t('action.accept');
       if (verb === 'abort') return t('action.abort');
       if (verb === 'retryMilestone') return t(reason === 'teamwork-milestone-rejected' ? 'action.retryRepair' : 'action.retryMilestone');
+      if (verb === 'mergeWorktree') return t('action.mergeWorktree');
+      if (verb === 'cleanupWorktree') return t('action.cleanupWorktree');
       if (verb === 'continue') {
         if (reason === 'boost-round0-failed') return t('action.retryBoost');
         if (reason && reason.startsWith('boost')) return t('action.continueBoost');
@@ -369,6 +421,7 @@ window.__ModuleLoader__.load({
       const [expanded, setExpanded] = React.useState(null);
       const [pending, setPending] = React.useState(null);
       const [err, setErr] = React.useState(null);
+      React.useEffect(() => { if (sessionId) store.ensure(); }, [sessionId]);
       const all = snap.runs || [];
       const runs = all.filter((v) => v.sessionId === sessionId && !ended(v))
         .sort((a, b) => (a.attention ? 0 : 1) - (b.attention ? 0 : 1) || (b.updatedAt || 0) - (a.updatedAt || 0));
@@ -378,6 +431,7 @@ window.__ModuleLoader__.load({
         try { await store.act(runId, verb); } catch (e) { setErr(errorText(t, e)); } finally { setPending(null); }
       };
       return h('div', { 'data-boost-teamwork': 'runbar', style: { display: 'flex', flexDirection: 'column', gap: '6px', padding: '4px 6px 2px' } },
+        snap.connection === 'reconnecting' ? h('div', { role: 'status', 'data-boost-teamwork': 'runbar-reconnecting', style: S.meta }, t('bar.retrying')) : null,
         runs.map((v) => {
           const info = attentionInfo(t, v.attention);
           const isOpen = expanded === v.id;
@@ -495,7 +549,7 @@ window.__ModuleLoader__.load({
             ),
             h('div', { style: { ...S.meta, marginTop: '6px' } },
               t('panel.budget.activations', { used: tw.activations || 0, total: tw.maxActivations || 0 }) + ' · ' +
-              t('panel.budget.repairs', { max: tw.maxMilestoneRepairs || 0 }),
+              t('panel.budget.repairs', { used: tw.repairRounds || 0, max: tw.maxRepairRounds || 0 }),
             ),
             h('div', { style: { ...S.section, marginTop: '10px' } }, t('panel.milestones')),
             (tw.milestones || []).length === 0 ? h('div', { style: S.meta }, t('panel.milestones.none')) : (tw.milestones || []).map((m) => h('div', { key: m.id, style: { borderTop: `1px solid ${C.border}`, paddingTop: '8px', marginTop: '8px' } },

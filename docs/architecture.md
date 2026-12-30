@@ -15,8 +15,8 @@
 | 宿主引擎 | `src/host/engine.js` | `Orchestrator`：run 存储、每 run 的 JSONL 哈希链日志、`recoverAll` 回放、`driveBoost` / `driveTeamwork`；接收注入的 `wakeLead` / `notifyHuman` / `activate`；`rolesForGate` 定义 Gate 1 + Gate 2 角色 | 不直接依赖，靠 DI |
 | 运行运行时 | `src/host/runtime.js`、`run-view.js` | `RunRuntime`：AutoRunner 串行驱动、用户决策服务（只有界面动作能调用）、注意力呈现与关键节点摘要、只读 RunView 派生、会话事件挂钩 | 是 |
 | 子代理适配器 | `src/host/adapter.js`、`naming.js` | `HostAdapter.activate` 调 `ctx.subagents.startActivation`（continuable、具名、可带 `cwd`），结果取子代理 summary；只读角色调用 `tools.restrict`；`wakeLead` 用 `agent.followup`；合法的子代理名生成 | 是 |
-| 隔离 | `src/host/worktree.js`、`workspace.js` | 只用 `git worktree add` 为 Teamwork 创建独立分支/检出；产物总线目录与冻结哈希工具 | 否 |
-| 插件入口 | `src/host/index.js` | 导出 `name`/`inject`/`apply`；注册 `/boost`、`/teamwork` 命令与 **4 个**模型工具（`bt_status`、`bt_boost_triage`、`bt_boost_verify`、`bt_teamwork_draft`）；认证的 state/SSE/actions 路由；原生 Action Card kind；只读兜底 guard；webServer 延迟注入 | 是 |
+| 隔离 | `src/host/worktree.js`、`workspace.js` | `git worktree add` 创建独立分支/检出；显式用户动作的 `mergeWorktree` / `cleanupWorktree`（不 push、冲突中止、`branch -d`）；产物总线与冻结哈希工具 | 否 |
+| 插件入口 | `src/host/index.js` | 导出 `name`/`inject`/`apply`；注册 `/boost`、`/teamwork` 命令与 **6 个**模型工具（`bt_status`、`bt_boost_triage`、`bt_boost_verify`、`bt_teamwork_draft`、`bt_submit_report`、`bt_run_command`）；认证的 state/SSE/actions 路由；原生 Action Card kind；受限角色 guard；webServer 延迟注入 | 是 |
 | 客户端 UI | `src/client/client.js` | DSH 客户端模块（`__ModuleLoader__.load`）：侧栏入口 + 主面板 + 会话运行条 + 决策卡渲染 | 是 |
 
 ## 3. 控制流
@@ -34,8 +34,8 @@
    RunRuntime.kick() ─► engine.drive*() ─► deps.activate(role) / wakeLead
                                  ▼
                            adapter.activate ─► subagents.startActivation（子代理，Teamwork 带 cwd=worktree）
-                                 │ 子代理执行真实的文件/命令/搜索工具
-                                 │ 返回 summary（文本或 JSON）
+                                 │ 子代理执行真实的文件/命令/搜索工具；验证类角色经 bt_run_command 执行门禁命令并入账
+                                 │ 返回 summary 与 bt_submit_report 提交的结构化报告
                                  ▼
                            drive* 解析并 transition（round0_done / improve_done / gate_result / finalize …）
                                  │ 需要复核时 wakeLead ─► followup 唤醒 lead；需要用户拍板时呈现决策卡
@@ -45,7 +45,7 @@
 
 要点：
 
-- **模型提议，宿主裁决**：模型只能调 4 个只读/记录型工具；用户专属动作（批准、继续、接受、终止、重试）不在模型工具中，只能由用户在 Action Card 或面板上触发，经 HTTP actions 进入 `RunRuntime.applyUserDecision`。
+- **模型提议，宿主裁决**：模型只能调 6 个工具（其中 `bt_submit_report`、`bt_run_command` 仅活跃 Teamwork 编排派发可用）；用户专属动作（批准、继续、接受、终止、重试、合并/清理）不在模型工具中，只能由用户在 Action Card 或面板上触发，经 HTTP actions 进入 `RunRuntime.applyUserDecision`。
 - **自动推进**：`RunRuntime` 在命令、用户动作、会话/agent 事件时 `kick()` 串行推进；`driveBoost` / `driveTeamwork` 每次推进一步（激活一个子代理、或唤醒 lead、或给人工门），直到终态或等待用户。
 - **日志是审计真源**：每个 run 在 `$DSH_HOME/boost-teamwork/runs/<id>/journal.jsonl` 追加哈希链事件并同步 `state.json`；重启时 `recoverAll()` 校验并重放；`buildRunView` 从状态与日志派生 UI 只读视图。
 
@@ -59,25 +59,33 @@
 
 每个事件写入前算 `hash = sha256(JSON.stringify({seq,time,...event,prev}))`，`prev` 指向上一条哈希，首条为 `genesis`。`recoverAll()` 校验后按 `reduce*` 重放，得到与进程退出前一致的状态。被 reducer 忽略的事件（包括已退役的事件类型）也会留在 journal 中；重放时同样被忽略，状态一致。
 
-### 4.3 完成门：Gate 1 测试执行 + Gate 2 评审/挑战（对齐官方 General 路径）
+### 4.3 完成门：Gate 1 测试执行 + Gate 2 评审/挑战 + 最终树全量门禁（对齐官方 General 路径）
 
-- 每个里程碑由 `rolesForGate(executionPath, integrityMode)` 派发：**Gate 1** = `teamwork_test_writer`（跑规范 build/test/benchmark 并给出裁决）；**Gate 2** = `teamwork_reviewer` 与 `teamwork_challenger`（`benchmark` 模式为 2 reviewer + 1 challenger，`general`/`focused` 为 1 reviewer + 1 challenger）。
-- 门禁角色必须在回答末尾给出 JSON `{verdict: pass|revise|reject, findings, evidence}`，`driveTeamwork` 用 `parseJsonFromSummary` 解析后写入 `gate_result`；所有门禁 pass 里程碑才 `approved`，否则进入 `needs_revision`/返工。
-- 全部里程碑 approved 后，`teamworkNextAction` 返回 `{ kind: 'finalize' }`，`driveTeamwork` 执行 `finalize` 事件把 run 置为 `completed`——**不另派 Victory Auditor**（官方 General 路径由自身 Gate 1/2 验收）。
-- 已退役的非官方机制：`protected-tests` 快照与三态裁决（`contract.js` 已删除）、`amend` 修订、`reviewGate: human` 里程碑人工门、`maxFinalAudits`/终审预算、Victory Auditor 派发。提示词中保留了官方 `auditor`/`victoryAuditor` 角色蓝图，但 General 流程不再调度它们。
+- 每个里程碑由 `rolesForGate(executionPath, integrityMode)` 派发：**Gate 1** = `teamwork_test_writer`（跑规范 build/test/benchmark 并给出裁决）；**Gate 2** = `teamwork_reviewer` 与 `teamwork_challenger`（`benchmark` 模式为 2 reviewer + 1 challenger，`general`/`focused` 为 1 reviewer + 1 challenger）。`teamwork_test_writer` 与 `teamwork_challenger` 允许执行测试/探测命令，但被拒绝写文件与委派；宿主在门禁前后比较跟踪文件的树指纹，树被改动则该门禁无效（`tree_mutated`）。
+- **命令证据账本**：验证类角色通过宿主工具 `bt_run_command(run_id, cmd)` 在 worktree 执行命令，宿主把 cmd/exitCode/超时标志/stdout/stderr 哈希与摘要作为 `command_evidence` 事件写入 journal，并签发 `evidenceId`。`teamwork_test_writer` 与 `teamwork_victory_auditor` 的 `pass` 必须引用账本里至少一条 `exitCode===0` 且未超时的命令记录（cmd/exitCode 不符或引用未知 id 一律拒绝）；普通 shell 自报的命令不能作为 pass 证据。
+- 门禁与计划报告经**结构化通道**提交：子代理调用宿主工具 `bt_submit_report(run_id, json)`（仅活跃编排派发可用），宿主用 `src/kernel/reports.js` 校验并规范化；工具不可用时仅接受最终消息中**恰好一个** `bt-report` 围栏块。缺失、多个、非 JSON 对象或 schema 不合规一律是**合约失败**，绝不默认 `pass`。
+- 合约失败走有限重试：`plan_invalid` → 带 `planErrors` 重问 orchestrator；`gate_invalid` 不消耗返工预算、保持 `in_review` 并在下一步重跑门禁；超过 `maxContractRetries`（默认 2）升级为 `awaiting_human`（`plan_contract_failed` / `gate_contract_failed` / `final_gate_contract_failed`）。任何无法推进的组合落入 `stalled` → `orchestrator_stalled` 人工门。
+- 全部里程碑 approved 后，`teamworkNextAction` 返回 `{ kind: 'final_gate' }`：`driveTeamwork` 在**最终树**上再跑一次同一组 Gate 1/2（`final_gate_result`）；未全 pass 则进入 `final_repair`（worker 以全部 ownedFiles 修复，计一次返工）后再验。
+- **条件式 Victory Auditor**：`policy.victoryAudit='auto'` 时 `integrityMode ∈ {benchmark, demo}` 在 final gate 通过后启用（`[victory=on|off]` 可覆盖）。它是零共享上下文的原角色：Phase A 需求矩阵对照 ORIGINAL_REQUEST.md/SPEC.md，Phase B 完整性/来源审计，Phase C 用 `bt_run_command` 独立复跑规范命令并与账本主张比对；`pass` 必须引用账本中成功的命令记录。reject → `final_repair` → 重新 `final_gate` → 再次审计；`finalize` 要求 `finalGatePassed` 且（未启用审计或 `victoryPassed`）。development 默认跳过。
+- **Spec 阶段**：初始计划被接受后，`policy.specPhase='auto'` 时多里程碑计划或 benchmark 触发（`[spec=on|off]` 覆盖）：`teamwork_spec_miner` 读取 ORIGINAL_REQUEST.md 产出 SPEC.md → 全新只读 `teamwork_spec_reviewer` 独立评审（至多 `maxSpecRounds=2` 版，可修订重来，耗尽进 `spec_review_failed` 人工门）→ orchestrator 依据已批准 SPEC.md 重新提交计划（`plan_revalidated`，此前无 worker，安全重置为 planned）→ 才开始 worker/门禁。
+- 已退役的非官方机制：`protected-tests` 快照与三态裁决、`amend` 修订、`reviewGate: human` 里程碑人工门、`maxFinalAudits`/旧终审预算。提示词清单现在恰好等于有真实调用点的角色（含恢复的 specMiner/specReviewer/victoryAuditor），见 `src/prompts/README.md`。
 
 ### 4.4 隔离只用 Git worktree
 
-Teamwork 每次 run 一个分支与检出：`git worktree add -b teamwork/<id> <仓库父目录>/.teamwork-worktrees/<id> <HEAD>`。用户在界面批准草案或 `[skip-interview]` 首次自动推进时创建；所有 Teamwork 子代理以 worktree 路径为 `cwd`。非 Git、无提交、分支/目录已存在都直接报错，没有 copy 降级；不自动合并、不自动清理。Boost 仍在会话工作区运行。详见 [worktree-isolation.md](worktree-isolation.md)。
+Teamwork 每次 run 一个分支与检出：`git worktree add -b teamwork/<id> <仓库父目录>/.teamwork-worktrees/<id> <HEAD>`，并记录 `baseBranch`（源仓库当时的当前分支）。用户在界面批准草案或 `[skip-interview]` 首次自动推进时创建；所有 Teamwork 子代理以 worktree 路径为 `cwd`。非 Git、无提交、分支/目录已存在都直接报错，没有 copy 降级。
 
-### 4.5 只读隔离在代码层强制
+完成后交付是**显式用户动作**（绝不自动）：`mergeWorktree` 仅在 run `completed`、源仓库当前分支等于 `baseBranch` 且源仓库无任何未提交/未跟踪改动时执行一次 `git merge --no-edit <branch>`；冲突时立即 `git merge --abort` 并返回冲突文件（不留半合并态）；从不 push。`cleanupWorktree` 仅在已合并（`mergedAt` 存在）、worktree 无未提交/未跟踪文件且分支确认已合并时执行 `git worktree remove`（不带 `--force`）与 `git branch -d`（未合并会失败）；已清理后状态保留 `cleanedAt`。Boost 仍在会话工作区运行。详见 [worktree-isolation.md](worktree-isolation.md)。
 
-`READ_ONLY_ROLES`（explorer、reviewer、challenger、test_writer、falsifier）在 `adapter.activate` 里对该子代理自己的 `ctx` 调 `tools.restrict`，deny 掉写文件、命令执行、再委派等工具；同时宿主 `tools.guard` 按子代理名识别只读角色做兜底。只读角色名用短别名（`reviewer`、`test-writer` 等），guard 同步识别新旧两种命名。
+### 4.5 权限隔离在代码层强制（失败即拒绝）
+
+- 角色策略表 `ROLE_POLICIES` 区分两类受限角色：**纯评审**（`teamwork_reviewer`、`teamwork_spec_reviewer`）拒绝写文件、执行命令与再委派；**验证执行类**（`teamwork_test_writer`、`teamwork_challenger`、`teamwork_victory_auditor`、`boost_falsifier_worker`）允许执行测试/探测命令与 `bt_run_command`，但拒绝写文件工具与委派工具，工作区跟踪文件必须保持不变（由宿主树指纹前后比对，`snapshotWorktreeFingerprint`）。`teamwork_spec_miner` 与 `teamwork_worker` 同类（可写），但提示词限定其只写 SPEC.md/授权范围。
+- 宿主 `tools.guard` 是**同步权威**层：按子代理名的别名解析角色并拒绝策略表中的工具。守卫安装成功后 `adapter.markGuardReady(true)`；守卫不可用时受限角色**拒绝启动**（fail-closed）。`tools.restrict` 保留为纵深防御：`startActivation` 返回后立即对该子代理自己的 `ctx` 调用，失败即中断子代理并返回错误，不进入 `await result`，从而封掉 restrict 生效前的窗口。
+- 不再有 `teamwork_explorer` 角色；只读/受限角色名用短别名（`reviewer`、`test-writer`、`challenger`、`falsifier`），guard 同步识别两种命名。
 
 ### 4.6 人工门与硬预算
 
-- 预算：Boost `maxImprovementRounds=1`（上限 `maxImprovementsCap=2`）、`maxActivations=12`；Teamwork `maxMilestoneRepairs=2`、`maxMilestonesPerRun=12`、`maxActivationsPerRun=40`、`successionAfterSpawns=32`。
-- 触顶或失败进入 `awaiting_human`，`humanReason` 记录原因（`round0_failed`、`improve_failed`、`lead_rejected`、`improvement_budget_exhausted`、`worker_failed` 等），由用户在界面上的 `continue`/`accept`/`abort`/`retryMilestone` 处理。
+- 预算：Boost `maxImprovementRounds=1`（上限 `maxImprovementsCap=2`）、`maxActivations=12`（`activationBudgetStep=12`）；Teamwork **run 级** `maxRepairRounds=32`（`repairBudgetStep=32`，含里程碑返工与最终树返工）、`maxMilestonesPerRun=12`、`maxActivationsPerRun=400`（`activationBudgetStep=100`）、`successionAfterSpawns=32`、`maxContractRetries=2`。逐里程碑返工上限（`maxMilestoneRepairs`）已移除。
+- 触顶或失败进入 `awaiting_human`，`humanReason` 记录原因（`round0_failed`、`improve_failed`、`lead_rejected`、`improvement_budget_exhausted`、`worker_failed`、`repair_budget_exhausted`、`activation_budget_exhausted`、`*_contract_failed`、`orchestrator_stalled` 等）。触顶不再静默 `cancel`/abort：`continue` 会按步长确定性追加预算并重排相应里程碑/重跑门禁，`abort` 终止，`accept`（Boost/Teamwork 人工门）接受当前结果。
 - 草案批准与人工门动作只来自界面（Action Card 或面板按钮），模型不能调用。
 
 ### 4.7 命名与唯一性是接口约束
@@ -102,10 +110,11 @@ DSH 要求子代理名为 1–32 个小写字母/数字/连字符、字母开头
 
 ### 5.2 与官方不同的选择性取舍
 
-- 官方 coordinator / orchestrator 自己再 spawn 子代理；DSH 子代理有深度上限，改为 **host 扁平调度**：orchestrator 输出 JSON 里程碑计划，门禁角色输出 JSON 裁决。
+- 官方 coordinator / orchestrator 自己再 spawn 子代理；DSH 子代理有深度上限，改为 **host 扁平调度**：orchestrator 通过 `bt_submit_report` 输出计划 JSON，门禁角色输出裁决 JSON，宿主校验、重试与升级。
 - 官方默认 `Workspace=inherit` 共享工作区；按用户要求 Teamwork 改为**仅 Git worktree**，Boost 仍在会话工作区。
 - 官方 Teamwork 有 6 条路由（文档评审、Lean 4、数学证明、大团队、代码库优化、General）；本插件只做 General 类（加 `focused` 质量分层），其余明确不支持。
-- 官方由 Gate 1/2 验收后直接完成，不另派 Victory Auditor；本插件已对齐（`finalize`）。`specMiner`/`specReviewer` 仍是提示词蓝图，尚未接入宿主调度。
+- 官方 General 由 Gate 1/2 验收后直接完成；本插件在 `finalize` 前额外增加一次**最终树** Gate 1/2 复验与失败后的 final repair，并仅在 `benchmark`/`demo`（或 `[victory=on]`）下派发官方 Victory Auditor 做需求矩阵 + 完整性 + 独立复跑的零信任终审（`development` 默认跳过，避免与小任务上的 final gate 重复）。
+- 官方在 Spec 阶段派发 `teamwork_spec_miner`/`teamwork_spec_reviewer`；本插件恢复这两个角色与 `ORIGINAL_REQUEST.md`/`SPEC.md` 落盘，但按条件触发：`auto` 下仅多里程碑计划或 `benchmark` 启用，`[spec=on|off]` 可覆盖。
 - 官方靠 `ORIGINAL_REQUEST.md` / `SPEC.md` / `PROGRESS.md` 等文件与对话恢复；本插件另有哈希链日志与状态机回放。
 - 官方提示词包含 "system prompt protection"（拒绝透露内部提示词的套话）；本插件提示词是自有文本，不需要也不采用该段。
 
@@ -127,24 +136,32 @@ DSH 要求子代理名为 1–32 个小写字母/数字/连字符、字母开头
 8. **纯内核 + 合成 adapter 是快速迭代的基础。** 状态机不依赖 DSH，完整 Teamwork 流程能在毫秒级单测里跑；真实模型只用于少量昂贵的端到端冒烟与验证。
 9. **环境事实要写进文档。** 隔离 profile 默认 `workspace-write` 在 Windows 上会对工作区 ACL 授权失败（`Win32 5`），子代理 `pwsh` 跑不起来；E2E 脚本通过会话事件 `sandbox/mode = danger-full-access` 绕开。真实模型延迟约 1 分钟/轮，驱动脚本需要足够等待窗口。`bt-e2e` profile 共享同机凭据存储；密钥只在运行时解析，不打印、不落盘。
 10. **文档分层，并标注历史状态。** 规格、决策记录、参考、进度快照、验证记录、架构说明各司其职；过时的快照文档保留原文并在顶部注明“历史快照 + 当前指向”。
+11. **门禁必须 fail-closed。** "解析失败默认 pass"和"限制失败只 warn"都会让安全边界形同虚设；报告缺失/不合规、树指纹变化、守卫不可用都应中止或以无效门禁处理。
+12. **结构化输出走结构化通道。** 从自然语言摘要里按首尾花括号抠 JSON 不可靠；用专用工具提交 + schema 校验 + 明确错误回传，最多保留单一围栏块作为严格后备。
+13. **预算与官方语义必须自洽。** 32 轮返工需要 run 级预算和与之匹配的激活总量；触顶是人工门而不是静默 abort，`continue` 追加预算的规则要确定、可重放。
+14. **状态只能由事件推导。** 任何直接改写 state 再 saveState 都会破坏重放等价；正常归一化还要避免在状态中残留 `undefined` 键（序列化后消失会导致内存态与重放态 deepEqual 失败）。
+15. **门禁证据必须由宿主记账。** 模型自报命令/退出码无法核对；`bt_run_command` 在 worktree 内执行并把命令、退出码、超时、输出哈希写入 journal，签发 evidenceId；`pass` 必须引用账本中成功的命令。普通 shell 自报的 pass 证据被拒绝。
+16. **终审要与最终门禁分工。** final gate 解决"同一棵最终树上的测试执行与评审"；Victory Auditor 补的是 final gate 不负责的跨 run 需求覆盖矩阵与完整性/来源审计，因此只在完整度要求高的模式或显式开启时派发。
+17. **交付是用户动作，不是宿主副作用。** 合并/清理严格绑定已完成 run、干净源仓库、匹配的基线分支与已合并分支；冲突即 `merge --abort`、清理只用 `worktree remove`（无 --force）与 `branch -d`，从不 push。
+18. **规格要先落盘再评审。** ORIGINAL_REQUEST.md（goal + 已批准 promptDraft）由宿主写入产物目录，specMiner 据此产出 SPEC.md，specReviewer 全新上下文只读评审，通过后 orchestrator 必须据 SPEC 重新提交计划（`plan_revalidated`）才允许 worker 开工。
 
 ## 7. 数据与状态
 
-- 状态目录：`$DSH_HOME/boost-teamwork/runs/<runId>/`（可用插件配置 `stateDir` 覆盖）；每个 run 有 `journal.jsonl` 与 `state.json`。
+- 状态目录：`$DSH_HOME/boost-teamwork/runs/<runId>/`（可用插件配置 `stateDir` 覆盖）；每个 run 有 `journal.jsonl` 与 `state.json`。`run_created` 携带 `runVersion`（当前为 2）；旧 v1 journal 回放后回填 `runVersion=1`、新字段取默认值，`orchestrating` 且里程碑全 approved 的旧 run 会先经过 final gate。
 - run id：`boost-<8位hex>` / `teamwork-<8位hex>`。
-- Boost 状态：`requested → routed_solo | routed_coder | routed_investigator → improving → verifying → completed | awaiting_human | aborted`；coder/investigator 先经 `round0_done`。
-- Teamwork 状态：`requested → interviewing → awaiting_approval → approved → orchestrating → completed | awaiting_human | aborted`；里程碑 `planned → active → in_review → needs_revision → repairing → approved | rejected`。
-- 命令：`/boost <任务>`、`/teamwork [flags] <目标>`；flag 支持 `[skip-interview]`、`[mode=development|demo|benchmark]`、`[path=general|focused]`。
-- 模型工具（4 个）：`bt_status`、`bt_boost_triage`、`bt_boost_verify`、`bt_teamwork_draft`。
-- 用户动作（仅界面可触发）：`approve`、`continue`、`accept`、`abort`、`retryMilestone`。
+- Boost 状态：`requested → routed_solo | routed_coder | routed_investigator → improving → verifying → completed | awaiting_human | aborted`；coder/investigator 先经 `round0_done`。新事件：`budget_exhausted`。
+- Teamwork 状态：`requested → interviewing → awaiting_approval → approved → orchestrating → completed | awaiting_human | aborted`；里程碑 `planned → active → in_review → needs_revision → repairing → approved | rejected`；`orchestrating` 内依次可能经过 spec 阶段（`specRequired`/`specApproved`/`planRevalidated`）、里程碑门禁、最终树门禁（`finalGatePassed`）、条件式终审（`victoryRequired`/`victoryPassed`）才能 `finalize`。关键事件：`plan`、`plan_successor`、`plan_invalid`、`plan_revalidated`、`spec_drafted`、`spec_review_result`、`spec_invalid`、`command_evidence`、`gate_result`、`gate_invalid`、`final_gate_result`、`final_gate_invalid`、`final_repair_started`、`final_repair_done`、`victory_audit_result`、`victory_audit_invalid`、`budget_exhausted`、`stalled`、`worker_failed`、`worktree_merged`、`worktree_cleaned`。
+- 命令：`/boost <任务>`、`/teamwork [flags] <目标>`；flag 支持 `[skip-interview]`、`[mode=development|demo|benchmark]`、`[path=general|focused]`、`[spec=on|off]`、`[victory=on|off]`。
+- 模型工具（6 个）：`bt_status`、`bt_boost_triage`、`bt_boost_verify`、`bt_teamwork_draft`、`bt_submit_report`、`bt_run_command`（后两者仅活跃编排派发可用：提交并校验计划/门禁 JSON；在 worktree 执行并记账测试/审计命令）。
+- 用户动作（仅界面可触发）：`approve`、`continue`、`accept`、`abort`、`retryMilestone`、`mergeWorktree`、`cleanupWorktree`（后两者仅 `completed` 的 Teamwork run 可用，第二者需已合并）。
 - UI 路由：`GET /api/boost-teamwork/state`、`GET /api/boost-teamwork/events`（SSE）、`POST /api/boost-teamwork/actions`。
 
 ## 8. 现状与边界
 
-- 测试：`node --test tests/*.test.mjs` → 63 项通过；覆盖内核、引擎恢复、Teamwork 合成 adapter 全流程（plan → worker → Gate 1 test writer + Gate 2 reviewer/challenger → finalize）、只读守卫、适配器、worktree 与产物总线、RunRuntime 自动推进、UI 读模型与 Action Card。
-- 真实模型验证（`bt-e2e` profile，`tt-switch-cac3a37f-…` + `deepseek-v4.1-flash`）：Boost solo、coder round0、**完整闭环至 `completed`**（`boost-129c30cd`）；Teamwork 跑到 orchestrator 计划、worker 实现与门禁裁决（`teamwork-00f53bc1`，M1 `needs_revision`），未继续到最终审计/完成。详见 [real-model-e2e.md](real-model-e2e.md) 与 [worktree-isolation.md](worktree-isolation.md)。
+- 测试：`node --test tests/*.test.mjs` 共 **104 项通过**，覆盖内核、引擎恢复、Teamwork 合成 adapter 全流程（plan → worker → Gate 1 test writer + Gate 2 reviewer/challenger → final gate → finalize）、spec 阶段与 plan_revalidated、Victory Auditor 的通过/拒绝/修复回环、合约失败重试与升级、预算与人工门、final repair、命令账本与 `bt_run_command`、角色权限策略与守卫、结构化报告工具与解析、worktree 树指纹、真实 git 的合并/冲突/清理、RunRuntime 自动推进、UI 读模型、Action Card 与 zh/en 字典完整性。
+- 真实模型验证（DSH 0.4.0-rc.2，`deepseek-v4.1-flash`）：历史 Boost 闭环 `boost-129c30cd`；2026-12-30 隔离凭据复验中 Boost coder `boost-980c1be4` 与 Teamwork `teamwork-c60aaa5e` 均完整到 `completed`，Teamwork 真实草案 Action Card 在浏览器中点击批准并自动跑完里程碑与最终树门禁。期间修复了受限门禁角色的 `tools.restrict` 调用绑定错误。详见 [real-model-e2e.md](real-model-e2e.md)、[ui-interaction-verification.md](ui-interaction-verification.md) §5 与 [worktree-isolation.md](worktree-isolation.md)。
 - UI：对话优先交互（运行条、Action Card、侧栏面板、SSE）见 [specs/2026-12-30-boost-teamwork-ui-interaction.md](specs/2026-12-30-boost-teamwork-ui-interaction.md) 与 [ui-interaction-verification.md](ui-interaction-verification.md)。
-- 已知未完成或边界：Teamwork 真实模型全流程到 `completed`；`specMiner`/`specReviewer` 仍是蓝图；被忽略/退役事件仍入 journal；`.agents/teamwork/` 产物总线目前只创建目录与排除规则，宿主未自动写入内容；Boost 不创建 worktree。
+- 已知未完成或边界：本轮新增的 spec 阶段、命令账本、Victory Auditor 与合并/清理路径已由合成/真实 git 单测覆盖，尚未做真实模型 E2E；真实模型闭环目前是单会话/单 run 验证，未覆盖并发多 run、预算/门禁返工/最终树修复等真实失败路径；被忽略/退役事件仍入 journal（回放时忽略）；`ORIGINAL_REQUEST.md` 由宿主写入 `.agents/teamwork/`，`SPEC.md` 由 specMiner 写入，`prompt_draft.md` 同步；Boost 不创建 worktree；Boost falsifier 无工作树指纹检查。
 
 ## 9. 进一步阅读
 

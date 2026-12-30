@@ -1,11 +1,17 @@
 // Run runtime: user-decision service, serial auto driver (AutoRunner), attention
 // presentation, key-node summaries and session lifecycle hooks (spec §5.5-5.8).
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { attentionOf } from '../kernel/attention.js';
 import { boostNextAction } from '../kernel/boost.mjs';
-import { createTeamworkWorktree } from './worktree.js';
+import { createTeamworkWorktree, snapshotWorktreeFingerprint, mergeWorktree, cleanupWorktree } from './worktree.js';
 import { buildRunView, buildRunViews } from './run-view.js';
 import { activationName } from './naming.js';
+import { policyForRole } from './adapter.js';
+import { ensureArtifactDirs, writeRunArtifacts } from './workspace.js';
+import { BOOST } from '../prompts/roles.js';
 
 const sha256 = (text) => createHash('sha256').update(String(text ?? ''), 'utf8').digest('hex');
 const TERMINAL = new Set(['completed', 'aborted']);
@@ -72,6 +78,8 @@ export class RunRuntime {
       imp: run.improvements,
       route: run.route,
       wt: run.worktree?.path || null,
+      wtMerged: run.worktree?.mergedAt || null,
+      wtCleaned: run.worktree?.cleanedAt || null,
       at: (run.attempts || []).length,
     });
   }
@@ -128,10 +136,70 @@ export class RunRuntime {
     try {
       const worktree = createTeamworkWorktree({ repositoryRoot: this.sourceRepository(run, explicit), runId: run.id, poolRoot: this.config.worktreeRoot });
       this.engine.transition(run.id, { type: 'worktree_ready', worktree });
+      this.ensureRunArtifacts(this.engine.get(run.id));
       return { ok: true, worktree };
     } catch (e) {
       return { ok: false, error: e?.message || String(e) };
     }
+  }
+
+  /** Persist ORIGINAL_REQUEST.md (goal + approved prompt) and prompt_draft.md in the artifact bus. */
+  ensureRunArtifacts(run) {
+    try {
+      if (!run || run.mode !== 'teamwork' || !run.worktree?.path) return;
+      const dirs = ensureArtifactDirs(run.worktree.path);
+      const requestFile = path.join(dirs.tw, 'ORIGINAL_REQUEST.md');
+      if (fs.existsSync(requestFile)) return;
+      const draft = typeof run.promptDraft === 'string' ? run.promptDraft : '';
+      const lines = [
+        '# Original request',
+        '',
+        run.goal || '',
+        '',
+        `Integrity mode: ${run.integrityMode || 'development'}`,
+        '',
+        '## Approved prompt draft',
+        '',
+        draft || '(none)',
+        '',
+      ];
+      writeRunArtifacts(dirs, { request: lines.join('\n'), promptDraft: draft });
+    } catch (e) {
+      this.logger.warn?.(`[boost-teamwork] artifact write failed for ${run?.id}: ${e?.message || e}`);
+    }
+  }
+
+  /** Host-executed, host-recorded gate command. Only verification-class dispatches may call it. */
+  runGateCommand(agentId, runId, cmd) {
+    const run = this.engine.get(String(runId));
+    if (!run || run.mode !== 'teamwork') return { ok: false, errors: ['unknown teamwork run'] };
+    const slot = this.adapter.pendingDispatch?.(agentId);
+    if (!slot || slot.runId !== String(runId)) return { ok: false, errors: ['not an active orchestration dispatch for this run'] };
+    const allowed = ['teamwork_test_writer', 'teamwork_challenger', 'teamwork_victory_auditor'];
+    if (!allowed.includes(slot.role)) return { ok: false, errors: [`role ${slot.role} may not run host-recorded gate commands`] };
+    const cwd = slot.cwd || run.worktree?.path;
+    if (!cwd) return { ok: false, errors: ['run has no worktree for command execution'] };
+    const cmdText = String(cmd ?? '').trim();
+    if (!cmdText) return { ok: false, errors: ['cmd is required'] };
+    const timeout = Number(run.policy?.gateCommandTimeoutMs ?? 300000);
+    const r = spawnSync(cmdText, { cwd, shell: true, encoding: 'utf8', timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true });
+    const timedOut = r.error?.code === 'ETIMEDOUT' || (r.signal === 'SIGTERM' && r.status === null);
+    const exitCode = Number.isInteger(r.status) ? r.status : null;
+    const stdout = typeof r.stdout === 'string' ? r.stdout : '';
+    const stderrText = typeof r.stderr === 'string' ? r.stderr : '';
+    const stderr = r.error && !timedOut ? `${stderrText}\n${r.error.message || String(r.error)}` : stderrText;
+    this.engine.transition(run.id, {
+      type: 'command_evidence', cmd: cmdText, role: slot.role,
+      milestone: slot.milestone ?? null, phase: slot.phase ?? null,
+      exitCode, timedOut, stdoutSha256: sha256(stdout), stderrSha256: sha256(stderr),
+      stdoutExcerpt: stdout.slice(-4000), stderrExcerpt: stderr.slice(-2000),
+    });
+    const list = this.engine.get(run.id).commandEvidence || [];
+    const rec = list[list.length - 1];
+    return {
+      ok: true, evidenceId: rec?.evidenceId, exitCode, timedOut, signal: r.signal || null,
+      stdout: stdout.slice(-4000), stderr: stderr.slice(-2000),
+    };
   }
 
   // ---------- user decisions ----------
@@ -163,6 +231,14 @@ export class RunRuntime {
         } else {
           this.engine.transition(run.id, { type: 'approve', promptDraftHash: run.promptDraftHash });
         }
+        this.ensureRunArtifacts(this.engine.get(run.id));
+      } else if (verb === 'mergeWorktree' || verb === 'cleanupWorktree') {
+        if (run.mode !== 'teamwork') return { ok: false, code: 'invalid-state', message: `${verb} is only valid for Teamwork` };
+        if (run.state !== 'completed') return { ok: false, code: 'invalid-state', message: `${verb} is only valid for a completed Teamwork run` };
+        const res = verb === 'mergeWorktree' ? mergeWorktree(run) : cleanupWorktree(run);
+        if (!res.ok) return { ok: false, code: res.code || 'worktree-failed', message: res.message || 'worktree action failed' };
+        if (verb === 'mergeWorktree') this.engine.transition(run.id, { type: 'worktree_merged', commit: res.commit, mergedInto: res.mergedInto });
+        else this.engine.transition(run.id, { type: 'worktree_cleaned', branchDeleted: res.branchDeleted });
       } else if (verb === 'continue') {
         if (run.mode === 'boost') this.engine.transition(run.id, { type: 'human_resume', decision: 'continue' });
         else this.engine.transition(run.id, { type: 'human_decision', decision: 'continue' });
@@ -266,7 +342,7 @@ export class RunRuntime {
         if (s.state === 'requested' || s.state === 'routed_solo') return;
         if (s.state === 'verifying') {
           await this.wakeOnce(runId, `verify:${s.round}:${(s.attempts || []).length}`,
-            `[boost-teamwork host notice] Boost run ${s.id} is ready for lead verification. Call bt_boost_verify with run_id ${s.id}, verdict pass | revise | reject, and evidence, then reply to the user briefly.`);
+            `[boost-teamwork host notice] Boost run ${s.id} is ready for lead verification.\n\n${BOOST.leadVerifyPrompt.replace('{{round}}', String(s.round || 0))}\nrun_id: ${s.id}`);
           return;
         }
         const action = boostNextAction(s);
@@ -292,6 +368,7 @@ export class RunRuntime {
       if (['requested', 'interviewing', 'awaiting_approval'].includes(s.state)) return;
       const agent = this.agentFor(s);
       if (!agent) return;
+      this.ensureRunArtifacts(s);
       if (s.state === 'approved' && !s.worktree?.path) {
         const wt = this.ensureWorktree(s);
         if (!wt.ok) {
@@ -307,22 +384,34 @@ export class RunRuntime {
         const s2 = this.engine.get(runId);
         if (!s2) return;
         if (this.seq(runId) === beforeSeq) return;
-        const att2 = attentionOf(s2);
-        if (att2) { if (att2.reason !== 'teamwork-draft-approval') await this.presentAttention(runId, att2); return; }
         if (TERMINAL.has(s2.state)) {
           if (s2.state === 'completed') await this.summarize(runId, `teamwork-completed:${this.seq(runId)}`, 'The team run completed: all milestones passed their gates (Gate 1 build/test + Gate 2 review/challenge).');
           return;
         }
-        if (res.kind === 'plan_errors') return;
-        if (res.kind === 'await_plan') {
-          await this.wakeOnce(runId, `await-plan:${this.seq(runId)}`,
-            `[boost-teamwork host notice] The orchestrator for run ${s2.id} returned no parseable milestone plan. Tell the user the plan could not be parsed and stop; do not invent a plan.`);
-          return;
-        }
+        const att2 = attentionOf(s2);
+        if (att2) { if (att2.reason !== 'teamwork-draft-approval') await this.presentAttention(runId, att2); return; }
         if (res.kind === 'planned') {
           const ms = s2.milestones || [];
           await this.summarize(runId, `plan:${s2.generation}:${ms.map((m) => m.id).join(',')}`,
             `The milestone plan is ready: ${ms.length} milestone(s) — ${ms.map((m) => `${m.id}: ${m.title}`).join('; ')}.`);
+        } else if (res.kind === 'spec_drafted') {
+          await this.summarize(runId, `spec:${this.seq(runId)}`, 'The spec miner produced SPEC.md; an independent spec reviewer will audit it next.');
+        } else if (res.kind === 'spec_review_done') {
+          await this.summarize(runId, `spec-review:${this.seq(runId)}`,
+            res.approved ? 'SPEC.md was approved by the independent spec reviewer; the plan will be re-validated against it.'
+              : 'The spec reviewer requested changes; SPEC.md is being revised.');
+        } else if (res.kind === 'plan_revalidated') {
+          await this.summarize(runId, `replan:${this.seq(runId)}`, 'The plan was re-validated against SPEC.md; implementation can start.');
+        } else if (res.kind === 'victory_audit_done') {
+          await this.summarize(runId, `victory:${this.seq(runId)}`,
+            res.passed ? 'The zero-trust victory audit confirmed the results (VICTORY CONFIRMED).'
+              : 'The victory audit rejected the results (VICTORY REJECTED); a final repair is scheduled before re-verification.');
+        } else if (res.kind === 'final_gate_done') {
+          await this.summarize(runId, `final-gate:${this.seq(runId)}`,
+            res.passed ? 'The final-tree gates passed (Gate 1 build/test + Gate 2 review/challenge).'
+              : 'The final-tree gates did not pass; the team is repairing before re-verification.');
+        } else if (res.kind === 'final_repair_done') {
+          await this.summarize(runId, `final-repair:${this.seq(runId)}`, 'Final-tree repair completed; the gates will verify the updated tree.');
         } else if (res.kind === 'milestone_done') {
           const gates = Array.isArray(res.gates) ? res.gates : [];
           const verdictText = gates.map((g) => `${g.role}:${g.verdict}`).join(', ');
@@ -355,10 +444,38 @@ export class RunRuntime {
         : role === 'teamwork_test_writer' ? 'testWriter'
         : role === 'teamwork_worker' ? 'worker'
         : role === 'teamwork_orchestrator' ? 'orchestrator'
-        : role === 'teamwork_explorer' ? 'explorer' : role;
+        : role === 'teamwork_spec_miner' ? 'specMiner'
+        : role === 'teamwork_spec_reviewer' ? 'specReviewer'
+        : role === 'teamwork_victory_auditor' ? 'victoryAuditor'
+        : role;
       const prompt = this.adapter.promptFor(key) || `Role: ${role}`;
-      const full = `${prompt}\n\n---\nGoal (verbatim):\n${run.goal}\n\nRun context:\n${JSON.stringify(i)}`;
-      return this.adapter.activate({ role, prompt: full, parent: agent, cwd: run.worktree.path, name: activationName(role, i.phase || 'step') });
+      const dirs = run.worktree?.dirs || { tw: path.join(run.worktree.path, '.agents', 'teamwork') };
+      const artifactNote = [
+        `Artifacts: ORIGINAL_REQUEST=${path.join(dirs.tw, 'ORIGINAL_REQUEST.md')}`,
+        `SPEC=${path.join(dirs.tw, 'SPEC.md')} (present after the spec phase)`,
+        'Gate command evidence: run commands through the host tool bt_run_command and cite the returned evidenceId in your report.',
+      ].join('\n');
+      const full = `${prompt}\n\n---\nGoal (verbatim):\n${run.goal}\n\n${artifactNote}\n\nRun context:\n${JSON.stringify(i)}`;
+      const reportKind = role === 'teamwork_orchestrator' && (i.phase === 'plan' || i.phase === 'plan-successor' || i.phase === 'replan')
+        ? 'plan'
+        : ['teamwork_test_writer', 'teamwork_reviewer', 'teamwork_challenger', 'teamwork_spec_reviewer', 'teamwork_victory_auditor'].includes(role) ? 'gate' : undefined;
+      const policy = policyForRole(role);
+      const fingerprintBefore = policy?.exec && reportKind === 'gate' ? snapshotWorktreeFingerprint(run.worktree.path) : undefined;
+      const result = await this.adapter.activate({
+        role, prompt: full, parent: agent, cwd: run.worktree.path,
+        name: activationName(role, i.phase || 'step'), runId: run.id, reportKind,
+        phase: i.phase || null, milestone: i.milestone ?? null,
+      });
+      if (fingerprintBefore) {
+        const fingerprintAfter = snapshotWorktreeFingerprint(run.worktree.path);
+        if (fingerprintAfter !== fingerprintBefore) {
+          return {
+            ...result, status: 'error', stopReason: 'tree_mutated', reason: 'tree_mutated',
+            summary: `tracked working-tree files changed during ${role} gate execution`,
+          };
+        }
+      }
+      return result;
     }
     const round = typeof info === 'number' ? info : (i.round ?? 0);
     const key = role === 'boost_worker_l0' ? 'workerL0'

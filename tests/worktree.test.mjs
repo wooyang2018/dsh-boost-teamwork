@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { createTeamworkWorktree, teamworkBranchName } from '../src/host/worktree.js';
+import { createTeamworkWorktree, teamworkBranchName, mergeWorktree, cleanupWorktree } from '../src/host/worktree.js';
 import { Orchestrator } from '../src/host/engine.js';
 
 function tmpDir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'bt-wt-')); }
@@ -42,6 +42,65 @@ test('worktree: creates an isolated checkout on a new branch; source untouched; 
   fs.writeFileSync(path.join(wt.dirs.tw, 'ORIGINAL_REQUEST.md'), '# req');
   const status = execFileSync('git', ['status', '--short'], { cwd: wt.path, encoding: 'utf8' });
   assert.ok(!status.includes('.agents'), `git status should not show .agents/teamwork: ${status}`);
+  assert.equal(wt.baseBranch, 'main');
+});
+
+function gitCommit(cwd, message) {
+  execFileSync('git', ['add', '-A'], { cwd });
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', message], { cwd });
+}
+
+test('worktree: explicit merge into the base branch then safe cleanup', () => {
+  const src = makeGitRepo();
+  const wt = createTeamworkWorktree({ repositoryRoot: src, runId: 'teamwork-merge001', poolRoot: tmpDir() });
+  fs.writeFileSync(path.join(wt.path, 'a.txt'), 'from-worktree');
+  gitCommit(wt.path, 'worktree change');
+  const merged = mergeWorktree({ worktree: wt });
+  assert.equal(merged.ok, true, JSON.stringify(merged));
+  assert.equal(merged.mergedInto, 'main');
+  assert.equal(fs.readFileSync(path.join(src, 'a.txt'), 'utf8'), 'from-worktree');
+  // cleanup is refused until the merge is recorded
+  assert.equal(cleanupWorktree({ worktree: wt }).code, 'not-merged');
+  const recorded = { worktree: { ...wt, mergedAt: Date.now(), mergedInto: 'main', mergeCommit: merged.commit } };
+  const cleaned = cleanupWorktree(recorded);
+  assert.equal(cleaned.ok, true, JSON.stringify(cleaned));
+  assert.equal(cleaned.branchDeleted, true);
+  assert.equal(fs.existsSync(wt.path), false);
+  assert.throws(() => execFileSync('git', ['show-ref', '--verify', '--quiet', `refs/heads/${wt.branch}`], { cwd: src }));
+});
+
+test('worktree: merge refuses dirty source, wrong branch and conflicts (conflict is aborted)', () => {
+  // dirty source
+  let src = makeGitRepo();
+  let wt = createTeamworkWorktree({ repositoryRoot: src, runId: 'teamwork-dirty01', poolRoot: tmpDir() });
+  fs.writeFileSync(path.join(wt.path, 'a.txt'), 'wt');
+  gitCommit(wt.path, 'wt change');
+  fs.writeFileSync(path.join(src, 'a.txt'), 'uncommitted');
+  assert.equal(mergeWorktree({ worktree: wt }).code, 'repo-dirty');
+  // wrong current branch
+  execFileSync('git', ['checkout', '-q', '--', 'a.txt'], { cwd: src });
+  execFileSync('git', ['checkout', '-q', '-b', 'other'], { cwd: src });
+  assert.equal(mergeWorktree({ worktree: wt }).code, 'branch-mismatch');
+  execFileSync('git', ['checkout', '-q', 'main'], { cwd: src });
+  // conflict: main changes the same file, merge is aborted
+  fs.writeFileSync(path.join(src, 'a.txt'), 'main change');
+  gitCommit(src, 'main change');
+  const conflict = mergeWorktree({ worktree: wt });
+  assert.equal(conflict.ok, false);
+  assert.equal(conflict.code, 'merge-conflict');
+  assert.ok(conflict.conflicts.includes('a.txt'));
+  assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: src, encoding: 'utf8' }).trim(), '', 'merge aborted, source clean');
+  // cleanup refuses a dirty worktree even after merge
+  src = makeGitRepo();
+  wt = createTeamworkWorktree({ repositoryRoot: src, runId: 'teamwork-dirty02', poolRoot: tmpDir() });
+  fs.writeFileSync(path.join(wt.path, 'a.txt'), 'wt');
+  gitCommit(wt.path, 'wt change');
+  const merged = mergeWorktree({ worktree: wt });
+  assert.equal(merged.ok, true);
+  fs.writeFileSync(path.join(wt.path, 'scratch.txt'), 'untracked');
+  const dirtyClean = cleanupWorktree({ worktree: { ...wt, mergedAt: Date.now(), mergedInto: 'main' } });
+  assert.equal(dirtyClean.ok, false);
+  assert.equal(dirtyClean.code, 'worktree-dirty');
 });
 
 test('worktree: non-Git source fails — there is no copy fallback', () => {

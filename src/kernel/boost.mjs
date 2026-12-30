@@ -9,11 +9,13 @@ export const DEFAULT_BOOST_POLICY = {
   maxImprovementRounds: 1,   // improvement worker passes after round 0
   maxImprovementsCap: 2,     // hard cap the user may configure up to
   maxActivations: 12,        // total child activations budget
+  activationBudgetStep: 12,  // additional activations granted by a human "continue"
 };
 
 export function createBoostRun({ id, task, sessionId, policy = {} }) {
   return {
     id,
+    runVersion: 2,
     mode: 'boost',
     task,
     sessionId,
@@ -92,7 +94,11 @@ export function reduceBoost(state, event) {
     case 'human_resume': {
       if (s.state !== 'awaiting_human') return s;
       if (event.decision === 'continue') {
-        if (s.humanReason === 'round0_failed') s.state = s.route === 'investigator' ? 'routed_investigator' : 'routed_coder';
+        if (s.humanReason === 'activation_budget_exhausted') {
+          s.policy = { ...s.policy, maxActivations: (s.activations || 0) + (s.policy.activationBudgetStep ?? 12) };
+          const first = (s.attempts || []).length === 0;
+          s.state = first ? (s.route === 'investigator' ? 'routed_investigator' : 'routed_coder') : 'improving';
+        } else if (s.humanReason === 'round0_failed') s.state = s.route === 'investigator' ? 'routed_investigator' : 'routed_coder';
         else if (s.humanReason === 'improve_failed' || s.humanReason === 'lead_rejected' || s.humanReason === 'improvement_budget_exhausted') s.state = 'improving';
         s.humanReason = undefined;
         return stamp(s);
@@ -100,6 +106,12 @@ export function reduceBoost(state, event) {
       if (event.decision === 'abort') { s.state = 'aborted'; s.humanReason = event.reason || 'human_abort'; return stamp(s); }
       if (event.decision === 'accept') { s.state = 'completed'; s.humanReason = undefined; s.acceptedByHuman = true; return stamp(s); }
       return s;
+    }
+    case 'budget_exhausted': {
+      if (!['routed_coder', 'routed_investigator', 'improving'].includes(s.state)) return s;
+      s.state = 'awaiting_human';
+      s.humanReason = 'activation_budget_exhausted';
+      return stamp(s);
     }
     case 'cancel': { s.state = 'aborted'; s.humanReason = 'cancelled'; return stamp(s); }
     default: return s;

@@ -43,17 +43,26 @@ function makeEnv(adapterOverrides = {}) {
   const adapter = {
     promptFor(role) { return `PROMPT:${role}`; },
     wakeLead(target, text) { wakes.push({ id: target.id, text }); return true; },
-    async activate({ role }) {
+    async activate({ role, runId }) {
       calls.push(role);
       if (role === 'teamwork_orchestrator') {
-        return { activationId: 'orc', status: 'completed', summary: JSON.stringify({ milestones: [{ id: 'm1', title: 'core', ownedFiles: ['core.js'], dependsOn: [] }] }) };
+        return { activationId: 'orc', status: 'completed', report: { milestones: [{ id: 'm1', title: 'core', ownedFiles: ['core.js'], dependsOn: [] }] } };
       }
       if (role === 'teamwork_worker') {
         if (failWorker) return { activationId: undefined, status: 'error', summary: 'worker failed' };
         return { activationId: 'w', status: 'completed', summary: 'done' };
       }
       if (role === 'teamwork_reviewer' || role === 'teamwork_challenger' || role === 'teamwork_test_writer') {
-        return { activationId: role, status: 'completed', summary: JSON.stringify({ verdict: 'pass', evidence: [{ cmd: 'node --test', exitCode: 0 }] }) };
+        let evidence = [{ summary: 'ok' }];
+        if (role === 'teamwork_test_writer') {
+          engine.transition(runId, {
+            type: 'command_evidence', cmd: 'node --test', role, exitCode: 0,
+            stdoutSha256: 'a'.repeat(64), stderrSha256: 'b'.repeat(64), stdoutExcerpt: 'ok', stderrExcerpt: '',
+          });
+          const rec = engine.get(runId).commandEvidence.slice(-1)[0];
+          evidence = [{ evidenceId: rec.evidenceId, summary: 'ok', cmd: 'node --test', exitCode: 0 }];
+        }
+        return { activationId: role, status: 'completed', report: { verdict: 'pass', findings: [], evidence } };
       }
       return { activationId: role, status: 'completed', summary: 'done' };
     },
@@ -98,11 +107,36 @@ test('runtime: Teamwork draft -> user approve (hash checked) -> autonomous plan/
   assert.ok(calls.includes('teamwork_challenger'));
   assert.ok(calls.includes('teamwork_test_writer'));
   assert.ok(!calls.includes('teamwork_victory_auditor'));
+  assert.equal(st.finalGatePassed, true);
+  assert.ok(st.finalGateRounds >= 1);
+  assert.equal(calls.filter((c) => c === 'teamwork_test_writer').length, 2, 'gates run per milestone and again on the final tree');
   assert.equal(st.milestones[0].state, 'approved');
-  assert.equal(runtime.view(run.id).attention, null);
+  assert.equal(runtime.view(run.id).attention.reason, 'teamwork-worktree-merge');
   assert.ok(wakes.some((w) => /milestone plan is ready/i.test(w.text)), 'plan summary wake');
   assert.ok(wakes.some((w) => /Milestone m1 passed its gates/i.test(w.text)), 'milestone summary wake');
   assert.ok(wakes.some((w) => /team run completed/i.test(w.text)), 'completion summary wake');
+});
+
+test('runtime: Boost activation budget exhaustion waits for a human and continue extends it', async () => {
+  const env = makeEnv();
+  const { engine, runtime, agent, sessionId, calls } = env;
+  const run = engine.startBoost({ task: 't', sessionId, policy: { maxActivations: 0 } });
+  runtime.recordBoostRoute(run.id, 'coder', '', agent);
+  await runtime.kick(run.id);
+  let st = engine.get(run.id);
+  assert.equal(st.state, 'awaiting_human');
+  assert.equal(st.humanReason, 'activation_budget_exhausted');
+  const att = runtime.view(run.id).attention;
+  assert.equal(att.reason, 'boost-activation-budget');
+  assert.deepEqual(att.actions.map((a) => a.verb), ['continue', 'abort']);
+  const res = runtime.applyUserDecision(run.id, 'continue');
+  assert.equal(res.ok, true, JSON.stringify(res));
+  st = engine.get(run.id);
+  assert.equal(st.policy.maxActivations, 12);
+  await runtime.kick(run.id);
+  st = engine.get(run.id);
+  assert.equal(st.state, 'verifying');
+  assert.ok(calls.includes('boost_worker_l0'));
 });
 
 test('runtime: worker failure stops at attention; retryMilestone re-queues and continues', async () => {

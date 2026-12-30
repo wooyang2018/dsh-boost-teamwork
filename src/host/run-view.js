@@ -72,6 +72,12 @@ function progressOf(s) {
     case 'approved': return { key: 'teamwork.approved', params: {} };
     case 'orchestrating': {
       if (total === 0) return { key: 'teamwork.planning', params: { generation: s.generation || 0 } };
+      if (s.specRequired && !s.specApproved) {
+        return { key: (s.specRounds || 0) > (s.specReviewedRounds || 0) ? 'teamwork.spec-review' : 'teamwork.spec-mining', params: {} };
+      }
+      if (s.specApproved && !s.planRevalidated && total > 0 && s.milestones.every((m) => m.state === 'planned')) {
+        return { key: 'teamwork.replan', params: {} };
+      }
       const idxOf = (m) => ms.findIndex((x) => x.id === m.id) + 1;
       const active = ms.find((m) => m.state === 'active' || m.state === 'repairing');
       if (active) return { key: 'teamwork.milestone-active', params: { index: idxOf(active), total, title: shortTitle(active.title, 80), state: active.state } };
@@ -82,7 +88,12 @@ function progressOf(s) {
       const rejected = ms.find((m) => m.state === 'rejected');
       if (rejected) return { key: 'teamwork.milestone-rejected', params: { index: idxOf(rejected), total, title: shortTitle(rejected.title, 80), milestoneId: rejected.id } };
       const approvedCount = ms.filter((m) => m.state === 'approved').length;
-      if (approvedCount === total) return { key: 'teamwork.completed', params: {} };
+      if (approvedCount === total) {
+        if (s.finalRepairPending) return { key: 'teamwork.final-repair', params: {} };
+        if (!s.finalGatePassed) return { key: 'teamwork.final-review', params: {} };
+        if (s.victoryRequired && !s.victoryPassed) return { key: 'teamwork.victory-audit', params: {} };
+        return { key: 'teamwork.completed', params: {} };
+      }
       return { key: 'teamwork.orchestrating', params: { approved: approvedCount, total } };
     }
     case 'awaiting_human': return { key: 'teamwork.awaiting', params: { reason: String(s.humanReason || '') } };
@@ -98,6 +109,10 @@ const TIMELINE_TYPES = new Set([
   'successor_started', 'human_decision', 'human_resume', 'milestone_retry',
   'worker_failed', 'cancel', 'solo_done', 'route',
   'round0_done', 'improve_done', 'lead_verify',
+  'plan_invalid', 'plan_successor', 'gate_invalid', 'final_gate_result', 'final_gate_invalid',
+  'final_repair_started', 'final_repair_done', 'budget_exhausted', 'stalled',
+  'command_evidence', 'spec_drafted', 'spec_review_result', 'spec_invalid', 'plan_revalidated',
+  'victory_audit_result', 'victory_audit_invalid', 'worktree_merged', 'worktree_cleaned',
 ]);
 
 function timelineParams(rec) {
@@ -113,6 +128,30 @@ function timelineParams(rec) {
       const gates = Array.isArray(rec.gates) ? rec.gates : [];
       return { id: rec.id || '', verdicts: gates.map((g) => `${g.role || g.kind || 'gate'}:${g.verdict || ''}`).join(' '), pass: gates.length > 0 && gates.every((g) => g.verdict === 'pass') };
     }
+    case 'final_gate_result': {
+      const gates = Array.isArray(rec.gates) ? rec.gates : [];
+      return { id: 'FINAL', verdicts: gates.map((g) => `${g.role || g.kind || 'gate'}:${g.verdict || ''}`).join(' '), pass: gates.length > 0 && gates.every((g) => g.verdict === 'pass') };
+    }
+    case 'gate_invalid':
+    case 'final_gate_invalid': {
+      const failures = Array.isArray(rec.failures) ? rec.failures : [];
+      return { id: rec.type === 'final_gate_invalid' ? 'FINAL' : (rec.id || ''), failures: failures.map((f) => f.role || 'gate').join(' ') };
+    }
+    case 'plan_invalid': return { count: Array.isArray(rec.errors) ? rec.errors.length : 0 };
+    case 'plan_successor': return { count: Array.isArray(rec.milestones) ? rec.milestones.length : 0 };
+    case 'plan_revalidated': return { count: Array.isArray(rec.milestones) ? rec.milestones.length : 0 };
+    case 'spec_drafted': return { round: rec.round || 0 };
+    case 'spec_review_result': return { verdict: rec.verdict || '' };
+    case 'victory_audit_result': return { verdict: rec.verdict || '' };
+    case 'command_evidence': return { evidenceId: rec.evidenceId || '', role: rec.role || '', cmd: shortTitle(rec.cmd || '', 60), exitCode: rec.exitCode === null || rec.exitCode === undefined ? 'null' : rec.exitCode };
+    case 'worktree_merged': return { branch: rec.mergedInto || '', commit: (rec.commit || '').slice(0, 12) };
+    case 'final_repair_started':
+    case 'final_repair_done': return {};
+    case 'spec_invalid':
+    case 'victory_audit_invalid':
+    case 'worktree_cleaned': return {};
+    case 'budget_exhausted':
+    case 'stalled': return {};
     case 'human_decision':
     case 'human_resume': return { decision: rec.decision || '' };
     case 'worker_failed': return { milestoneId: rec.milestone || rec.id || '' };
@@ -183,15 +222,34 @@ export function buildRunView(state, journalEvents = [], { live = true } = {}) {
       generation: state.generation || 0,
       spawnCount: state.spawnCount || 0,
       activations: state.activations || 0,
-      maxActivations: state.policy?.maxActivationsPerRun ?? 40,
+      maxActivations: state.policy?.maxActivationsPerRun ?? 400,
       maxMilestones: state.policy?.maxMilestonesPerRun ?? 12,
-      maxMilestoneRepairs: state.policy?.maxMilestoneRepairs ?? 2,
+      repairRounds: state.repairRounds || 0,
+      maxRepairRounds: state.policy?.maxRepairRounds ?? 32,
+      planContractFailures: state.planContractFailures || 0,
+      finalGatePassed: !!state.finalGatePassed,
+      finalGateRounds: state.finalGateRounds || 0,
+      finalRepairPending: !!state.finalRepairPending,
       promptDraft: typeof state.promptDraft === 'string' ? state.promptDraft : null,
       promptDraftHash: state.promptDraftHash || null,
       humanReason: state.humanReason || null,
       worktree: state.worktree?.path
-        ? { path: state.worktree.path, branch: state.worktree.branch || '', baseCommit: state.worktree.baseCommit || '' }
+        ? {
+            path: state.worktree.path, branch: state.worktree.branch || '', baseCommit: state.worktree.baseCommit || '',
+            baseBranch: state.worktree.baseBranch || '', merged: !!state.worktree.mergedAt, mergedInto: state.worktree.mergedInto || '',
+            mergeCommit: state.worktree.mergeCommit || '', cleaned: !!state.worktree.cleanedAt,
+            canMerge: state.state === 'completed' && !state.worktree.mergedAt && !state.worktree.cleanedAt,
+            canCleanup: state.state === 'completed' && !!state.worktree.mergedAt && !state.worktree.cleanedAt,
+          }
         : null,
+      commandEvidence: (Array.isArray(state.commandEvidence) ? state.commandEvidence : []).slice(-30).map((e) => ({
+        evidenceId: e.evidenceId || '', role: e.role || '', cmd: shortTitle(e.cmd || '', 120),
+        exitCode: e.exitCode === null || e.exitCode === undefined ? null : e.exitCode, timedOut: !!e.timedOut,
+        stdoutSha256: (e.stdoutSha256 || '').slice(0, 16),
+      })),
+      specRequired: !!state.specRequired, specApproved: !!state.specApproved, specRounds: state.specRounds || 0,
+      planRevalidated: !!state.planRevalidated,
+      victoryRequired: !!state.victoryRequired, victoryPassed: !!state.victoryPassed, victoryRounds: state.victoryRounds || 0,
       milestones: ms.map((m) => ({
         id: m.id,
         title: shortTitle(m.title, 200),

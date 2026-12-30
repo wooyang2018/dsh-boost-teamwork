@@ -42,20 +42,20 @@ test('attention: teamwork approval and rejected milestone', () => {
   assert.deepEqual(a.actions.map((x) => x.verb), ['approve']);
   assert.equal(a.params.promptDraftHash, 'h1');
 
-  // repairs exhausted -> rejected milestone in orchestrating
-  const r = createTeamworkRun({ id: 't3', goal: 'g', sessionId: 's', policy: { maxMilestoneRepairs: 0 } });
+  // repairs exhausted -> rejected milestone, run waits for a human
+  const r = createTeamworkRun({ id: 't3', goal: 'g', sessionId: 's', policy: { maxRepairRounds: 0 } });
   reduceTeamwork(r, { type: 'start', skipInterview: true });
   reduceTeamwork(r, { type: 'orchestrator_started', childId: 'o' });
   reduceTeamwork(r, { type: 'plan', milestones: [{ id: 'm1', title: 'a', ownedFiles: ['a'] }] });
   reduceTeamwork(r, { type: 'milestone_started', id: 'm1' });
   reduceTeamwork(r, { type: 'milestone_review', id: 'm1' });
   reduceTeamwork(r, { type: 'gate_result', id: 'm1', gates: [{ role: 'reviewer', verdict: 'revise', findings: [{ severity: 'high', message: 'x' }] }] });
-  assert.equal(r.state, 'orchestrating');
+  assert.equal(r.state, 'awaiting_human');
+  assert.equal(r.humanReason, 'repair_budget_exhausted');
   assert.equal(r.milestones[0].state, 'rejected');
-  assert.equal(teamworkNextAction(r).kind, 'human_gate');
   a = attentionOf(r);
-  assert.equal(a.reason, 'teamwork-milestone-rejected');
-  assert.deepEqual(a.actions.map((x) => x.verb), ['retryMilestone', 'abort']);
+  assert.equal(a.reason, 'teamwork-repair-budget');
+  assert.deepEqual(a.actions.map((x) => x.verb), ['continue', 'abort']);
 });
 
 test('kernel: milestone_retry re-plans a worker_failed milestone and reopens a rejected one', () => {

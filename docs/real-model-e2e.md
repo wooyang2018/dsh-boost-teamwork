@@ -57,7 +57,7 @@
   `(ignored: … run is in improving) next=activate`，模型据此继续 drive，未误判完成——验证了
   “被忽略转换反馈”修复在真实模型下起作用。
 
-### 2.5 尚未在真实模型下跑完的部分
+### 2.5 尚未在真实模型下跑完的部分（截至 2026-12-29；后续完成见 §6）
 
 - Teamwork 的完整真实模型流程到 `completed`（访谈 → 草案 → 人工审批 → orchestrator 计划 →
   worker → 门禁 → 终局审计）：目前跑到 orchestrator 计划、worker 实现与三道路径门禁（详见
@@ -105,3 +105,50 @@
   实时轮询、给足等待窗口（本次闭环总耗时约 3 分钟）。
 - `bt-e2e` profile 仍保留在 `~/.dsh/profiles/bt-e2e`（仅供复现 E2E，可随时删除）；
   `.tmp/` 下脚本、工作区与日志均被 gitignore，不入库。
+
+## 5. 2026-12-30 设计对齐轮次后的状态
+
+本轮修改了门禁/计划的结构化报告通道（`bt_submit_report` + 严格 `bt-report` 围栏）、角色权限分级与失败即拒绝的守卫、run 级预算与人工门、纯事件合并、以及 finalize 前的最终树全量门禁（final gate + final repair）。
+
+- **设计对齐当次编码会话没有运行真实模型 E2E**（当时未启动 `bt-e2e` profile 的真实模型驱动脚本与凭据注入路径）；合成 adapter 与 fake host 覆盖了新路径。
+- 随后在同一工作树上使用隔离 profile 与现有凭据完成了真实模型补验，见 §6：Boost coder 与 Teamwork 均跑到 `completed`，Teamwork 的草案 Action Card 由真实 lead 产出并在浏览器中实际点击批准。补验还发现并修复了受限门禁角色的 `tools.restrict` 调用绑定错误。
+- 这仍是一次单 run、单模型的链路验证；不能据此宣称任意模型、任意任务或所有失败路径都已与官方行为一致。
+
+## 6. 2026-12-30 凭据闭环复验（DSH 0.4.0-rc.2）
+
+### 6.1 环境与隔离
+
+- DSH `0.4.0-rc.2` 桌面安装；独立 `DSH_HOME=.tmp/bt-verify/home`、profile `verify` 以链接方式加载当前工作树。credentials 服务条目指向现有 `~/.dsh/.credentials.yaml`（仅解析、未复制或输出密钥），provider 使用非密钥配置块，模型为 `deepseek-v4.1-flash`。
+- 使用一次性 Git 仓库 `.tmp/bt-verify/repo-boost` 与一次性 worktree；真实 Chromium（Playwright 驱动，1360×900/1440×1000）连接 loopback Web 服务。仅动作卡片与关键页面截图存入 `docs/screenshots/`，原始 journal、请求日志在 gitignore 的 `.tmp/bt-verify/`。
+- 模型请求的最小冒烟先返回 `PONG`，确认凭据可用后才启动长流程。
+
+### 6.2 Boost coder（`boost-980c1be4`）
+
+- 从浏览器会话发送 `/boost`，真实 lead triage 为 `coder`；真实 `boost_worker_l0` 与 `boost_improvement_worker` 都 `completed`，lead 调用 `bt_boost_verify` 给出 `pass`，run 到 `completed`。总耗时约 1 分 43 秒，激活 2 次。
+- journal 关键事件：`run_created → route → round0_done → improve_done → lead_verify`。在一次性仓库中核对到 `src/greet.mjs`、`test/greet.test.mjs`；独立运行 `node --test test/greet.test.mjs` 为 2/2 通过。截图：[bt-verify-boost-complete.png](screenshots/bt-verify-boost-complete.png)。
+
+### 6.3 Teamwork 完整闭环与真实 Action Card（`teamwork-c60aaa5e`）
+
+- **草案卡**：真实 lead 在 `interviewing` 后提交草案，run 为 `awaiting_approval`、`attention.reason=teamwork-draft-approval`；浏览器出现 DSH 原生卡片和插件 body（标题、摘要、`Approve & start`）。点击前 journal 仅有 `run_created, start, draft_ready`，无 `approve`，worktree 不存在。截图：[bt-verify-card-before.png](screenshots/bt-verify-card-before.png)。
+- **真实点击**：在卡片中点击 `Approve & start` 后，run 变为 `approved`，卡片显示 `Processed: Approved`，journal 追加 `approve`，worktree `teamwork-c60aaa5e` 已创建。截图：[bt-verify-card-after.png](screenshots/bt-verify-card-after.png)。
+- **自动推进**：无需额外模型工具 drive，AutoRunner 依次完成 orchestrator 计划（M1: `src/slugify.mjs`, `test/slugify.test.mjs`）→ worker → Gate 1 `teamwork_test_writer` 与 Gate 2 `teamwork_reviewer` / `teamwork_challenger` 全部 `pass` → 最终树三角色门禁全部 `pass` → `finalize` → `completed`。激活 8 次，约 2 分 51 秒。
+- 在一次性 worktree 中独立运行 `node --test test/slugify.test.mjs` 为 4/4 通过；源仓库未被该 Teamwork run 修改。journal 含 `plan, gate_result, final_gate_result, finalize`。截图：[bt-verify-teamwork-complete.png](screenshots/bt-verify-teamwork-complete.png)。
+- 同轮还暴露并修复了 `card.processed` 字典缺失（批准后字面量显示在卡片上），补了 `tests/client-locale.test.mjs` 的字典完整性回归。
+
+### 6.4 本轮发现的真实缺陷
+
+1. **门禁角色全部 fail-closed**：第一次 Teamwork（`teamwork-2f74d75b`）M1 的三个门禁角色都在启动后立即报 `activation error`，重试 3 轮后进入 `gate_contract_failed`。根因不在模型报告：`HostAdapter` 用 `tools.restrict.call(child.ctx, …)` 重绑了服务方法，而 `tools.restrict` 从服务绑定的 `this.ctx` 读取作用域，导致抛错并被 fail-closed 中断。改为 `child.ctx.tools.restrict(...)`，同步 `tests/adapter.test.mjs` 与 `tests/host-ui.test.mjs` 的 fake 形状。修复后 `teamwork-c60aaa5e` 完成全部门禁与最终树校验。
+2. **Action Card 已处理文案缺 locale key**：`card.processed` 在 zh/en 字典中都不存在，批准后显示 key 本身；补齐 `已处理：{phase}` / `Processed: {phase}`，新增客户端字典完整性测试并重验实时点击。
+
+### 6.5 仍未覆盖
+
+- 本轮只覆盖单会话、单 Teamwork run 与一个 Boost coder run；未在真实模型下逐项触发计划报告非法、门禁报告非法重试、最终树修复、预算耗尽、worker 失败恢复、并发多 run 或断网重连期间的模型推进。这些仍由 fake-host/合成 adapter 单测覆盖。
+- 门禁角色提交的结构化报告已被 Host 校验接受并写入 `gate_result` / `final_gate_result`，但没有逐个子会话统计是经 `bt_submit_report` 工具还是 `bt-report` 回退围栏提交。
+
+## 7. 2026-12-30 验收可信度与交付闭环增强轮次（未做真实模型 E2E）
+
+本轮新增并在合成 adapter / fake host / 真实 git 单测中覆盖：宿主命令证据账本 `bt_run_command` 与 `evidenceId` 强制校验、worktree 显式合并/安全清理（含冲突中止与脏树拒绝）、Spec 阶段与 `ORIGINAL_REQUEST.md`/`SPEC.md` 落盘、条件式 Victory Auditor（benchmark/demo 或 `[victory=on]`）。
+
+- **本轮未运行真实模型 E2E**，因此不要把这些路径当作已在真实模型上验证。
+- 需要真实模型复验的点：specMiner 是否真的写出 SPEC.md 且 specReviewer 仅提交评审；`teamwork_test_writer` / `teamwork_victory_auditor` 是否通过 `bt_run_command` 执行并引用 `evidenceId`；benchmark 模式是否走完 final gate → victory audit → completed（以及 audit reject 后的 final_repair 回环）；completed 后的 `mergeWorktree` / `cleanupWorktree` UI 动作是否只由用户点击触发。
+- 测试 fixture 使用“完全权限”以避开 Windows 沙箱 ACL 已知环境限制；该选择只作用于一次性隔离 home，不代表默认权限配置已修复。
