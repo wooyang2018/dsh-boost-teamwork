@@ -88,7 +88,7 @@ test('worktree: merge refuses dirty source, wrong branch and conflicts (conflict
   const conflict = mergeWorktree({ worktree: wt });
   assert.equal(conflict.ok, false);
   assert.equal(conflict.code, 'merge-conflict');
-  assert.ok(conflict.conflicts.includes('a.txt'));
+  assert.ok(conflict.conflicts.includes('a.txt'), `expected a.txt in conflicts: ${JSON.stringify(conflict)}`);
   assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: src, encoding: 'utf8' }).trim(), '', 'merge aborted, source clean');
   // cleanup refuses a dirty worktree even after merge
   src = makeGitRepo();

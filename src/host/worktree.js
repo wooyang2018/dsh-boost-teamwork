@@ -113,11 +113,20 @@ export function mergeWorktree(run) {
   if (st.out) return { ok: false, code: 'repo-dirty', message: 'source repository has uncommitted or untracked changes; commit or stash them before merging' };
   const m = git(repo, ['merge', '--no-edit', wt.branch]);
   if (!m.ok) {
-    const conflicts = git(repo, ['diff', '--name-only', '--diff-filter=U']).out.split(/\r?\n/).filter(Boolean);
+    let conflicts = git(repo, ['diff', '--name-only', '--diff-filter=U']).out.split(/\r?\n/).filter(Boolean);
+    if (!conflicts.length) {
+      // Some Git versions report an unmerged index without listing it through
+      // `git diff`; `ls-files --unmerged` still names every conflicted path.
+      const unmerged = git(repo, ['ls-files', '--unmerged']).out.split(/\r?\n/)
+        .filter(Boolean)
+        .map((line) => line.split('\t').slice(-1)[0]);
+      conflicts = [...new Set(unmerged)];
+    }
+    const reason = firstLine(m.err) || firstLine(m.out);
     git(repo, ['merge', '--abort']);
     return {
       ok: false, code: 'merge-conflict',
-      message: `git merge failed${conflicts.length ? ` (conflicts: ${conflicts.join(', ')})` : ''}; merge aborted`,
+      message: `git merge failed${reason ? `: ${reason}` : ''}${conflicts.length ? ` (conflicts: ${conflicts.join(', ')})` : ''}; merge aborted`,
       conflicts,
     };
   }
