@@ -14,6 +14,7 @@
 // tools never receives a tool call.
 
 import { createServer } from 'node:http';
+import { randomInt } from 'node:crypto';
 import {
   SCRIPTED_CONTEXT_WINDOW,
   SCRIPTED_MAX_TOKENS,
@@ -723,13 +724,30 @@ export async function startScriptedModel(options = {}) {
     }
   });
 
+  // A port in this range is accepted by browsers and fetch. An OS-assigned
+  // ephemeral port can land on Chromium's unsafe-port list (for example 5061),
+  // which makes a healthy loopback server unreachable from the driver.
   await new Promise((resolveStart, rejectStart) => {
-    const onError = error => rejectStart(error);
-    server.once('error', onError);
-    server.listen(0, '127.0.0.1', () => {
-      server.off('error', onError);
-      resolveStart();
-    });
+    let attempts = 0;
+    const tryListen = () => {
+      const onError = error => {
+        server.off('listening', onListening);
+        if (error?.code === 'EADDRINUSE' && attempts < 20) {
+          attempts += 1;
+          tryListen();
+          return;
+        }
+        rejectStart(error);
+      };
+      const onListening = () => {
+        server.off('error', onError);
+        resolveStart();
+      };
+      server.once('error', onError);
+      server.once('listening', onListening);
+      server.listen(30000 + randomInt(0, 15000), '127.0.0.1');
+    };
+    tryListen();
   });
   server.on('error', () => {});
   const address = server.address();
