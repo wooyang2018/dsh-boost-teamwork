@@ -1,0 +1,1913 @@
+{
+  "schemaVersion": 1,
+  "description": "DSH-facing use sites of dsh-boost-teamwork with static compatibility probes. Each probe verifies installed package metadata, exports or static markers without executing DSH code; none proves runtime behavior.",
+  "sites": [
+    {
+      "id": "package-engines-dsh",
+      "severity": "required",
+      "group": "manifest",
+      "use": {
+        "file": "package.json",
+        "field": "engines.dsh",
+        "detail": "Declared installed-DSH compatibility range: >=0.4.0-rc.1 <0.4.1."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-app-boot",
+        "export": "evaluatePluginCompatibility",
+        "detail": "DSH evaluates engines.dsh as a SemVer range with prereleases included before admitting a profile plugin row (dsh-app-boot plugin-compatibility.ts)."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "engine-range",
+            "field": "engines.dsh",
+            "includePrerelease": true
+          },
+          {
+            "kind": "runtime-export",
+            "package": "@deepseek-ai/dsh-app-boot",
+            "exportKey": ".",
+            "names": [
+              "evaluatePluginCompatibility"
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "manifest:engines.dsh"
+      ],
+      "proves": "The installed DSH version satisfies the declared bounded range and the installed app-boot still exports the compatibility evaluator.",
+      "doesNotProve": "It does not certify other versions in the range, other platforms, or actual plugin behavior on them."
+    },
+    {
+      "id": "package-exports-entries",
+      "severity": "required",
+      "group": "manifest",
+      "use": {
+        "file": "package.json",
+        "field": "exports",
+        "entries": {
+          ".": "./src/host/index.js",
+          "./client": "./src/client/client.js"
+        },
+        "detail": "Host entry and browser bundle entry exposed to the DSH plugin resolver."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-app-boot",
+        "detail": "DSH resolves a plugin package root for the Host half and <package>/client for the browser half; malformed or missing export targets fail before loading."
+      },
+      "probe": {
+        "kind": "plugin-exports",
+        "expected": [
+          {
+            "exportKey": ".",
+            "contains": [
+              "export function apply(",
+              "export const name"
+            ]
+          },
+          {
+            "exportKey": "./client",
+            "contains": [
+              "window.__ModuleLoader__.load("
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "manifest:exports.host",
+        "manifest:exports.client"
+      ],
+      "proves": "The declared host and client export targets exist inside the plugin root and contain the expected entry forms.",
+      "doesNotProve": "It does not execute or import the entries."
+    },
+    {
+      "id": "manifest-bundle-patch",
+      "severity": "required",
+      "group": "manifest",
+      "use": {
+        "file": "package.json",
+        "field": "dsh.bundle.patch",
+        "target": "cordis.patch.yml",
+        "detail": "Bundle layer inserts the dsh-boost-teamwork Host row."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-app-boot",
+        "export": "readBundlePatches",
+        "detail": "dsh.bundle.patch is one file path or an ordered list relative to the package root; the launcher reads these Cordis patch layers and composes the tree."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "plugin-patch",
+            "field": "dsh.bundle.patch",
+            "mustContain": [
+              "insert:",
+              "id: dsh-boost-teamwork",
+              "name: dsh-boost-teamwork"
+            ]
+          },
+          {
+            "kind": "runtime-export",
+            "package": "@deepseek-ai/dsh-app-boot",
+            "exportKey": ".",
+            "names": [
+              "readBundlePatches",
+              "bundlePatchFiles"
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "manifest:dsh.bundle.patch"
+      ],
+      "proves": "The declared patch target exists, is contained in the plugin root, contains an insert layer, and the installed app-boot exports its bundle patch readers.",
+      "doesNotProve": "It does not apply the patch or boot the composed Cordis tree."
+    },
+    {
+      "id": "manifest-client-platform",
+      "severity": "required",
+      "group": "manifest",
+      "use": {
+        "file": "package.json",
+        "field": "dsh.client.platform",
+        "value": "web",
+        "detail": "Declares the browser bundle for the Web client."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-client-modules",
+        "detail": "The host client-modules scan validates dsh.client as an object with a string platform and composes only platform \"web\" declarations into the Web boot graph."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "manifest-field",
+            "field": "dsh.client.platform",
+            "equals": "web"
+          },
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-client-modules",
+            "version": "runtime",
+            "exports": [
+              ".",
+              "./client"
+            ],
+            "markers": [
+              {
+                "file": "lib/index.js",
+                "contains": "__ModuleLoader__"
+              },
+              {
+                "file": "lib/index.js",
+                "pattern": "platform\\s*!==\\s*[\"'`]web[\"'`]"
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "manifest:dsh.client.platform"
+      ],
+      "proves": "The plugin declares platform web and the installed client-modules host bundle still gates on platform \"web\".",
+      "doesNotProve": "It does not observe the browser boot graph built for this plugin."
+    },
+    {
+      "id": "manifest-client-immediately",
+      "severity": "required",
+      "group": "manifest",
+      "use": {
+        "file": "package.json",
+        "field": "dsh.client.immediately",
+        "value": true,
+        "detail": "Requests stage-one registration tier for the single client bundle."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-client-modules",
+        "detail": "dsh.client.immediately is an optional boolean; when true the client bundle registers in the stage-one prefetch tier."
+      },
+      "probe": {
+        "kind": "manifest-field",
+        "field": "dsh.client.immediately",
+        "type": "boolean",
+        "optional": true
+      },
+      "covers": [
+        "manifest:dsh.client.immediately"
+      ],
+      "proves": "The declared immediately value is a boolean, or is absent as DSH permits.",
+      "doesNotProve": "Static checks do not observe registration order in a browser."
+    },
+    {
+      "id": "manifest-client-inject",
+      "severity": "required",
+      "group": "manifest",
+      "use": {
+        "file": "package.json",
+        "field": "dsh.client.inject",
+        "entries": [
+          "@deepseek-ai/dsh-client-ui-conversation",
+          "@deepseek-ai/dsh-client-ui-action-cards"
+        ],
+        "detail": "Package rows whose client factories must arrive before this bundle."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-client-modules",
+        "detail": "Each dsh.client.inject entry names an installed client package row; the boot graph awaits that package factory before materializing this row."
+      },
+      "probe": {
+        "kind": "manifest-package-rows",
+        "field": "dsh.client.inject",
+        "requireExport": "./client",
+        "version": "runtime"
+      },
+      "covers": [
+        "manifest:dsh.client.inject",
+        "manifest:dsh.client.inject:@deepseek-ai/dsh-client-ui-conversation",
+        "manifest:dsh.client.inject:@deepseek-ai/dsh-client-ui-action-cards"
+      ],
+      "proves": "Every declared client inject package is installed at the runtime version and exposes a ./client export target.",
+      "doesNotProve": "It does not prove browser load order or that the injected services activate."
+    },
+    {
+      "id": "host-cordis-plugin-entry",
+      "severity": "required",
+      "group": "host",
+      "use": {
+        "file": "src/host/index.js",
+        "symbol": "export const name / inject / apply(ctx, config)",
+        "detail": "Cordis Host plugin entry declares required services commands, tools and sessionProjections and registers commands, tools, routes and cards inside apply."
+      },
+      "contract": {
+        "package": "@deepseek-ai/cordis",
+        "export": "Context",
+        "detail": "Cordis plugin modules export name, inject and apply(ctx, config); Context provides effect, inject, get, on and logger at the runtime-declared Cordis version."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/cordis",
+            "versionFromRuntimeDependency": "@deepseek-ai/cordis",
+            "exports": [
+              "."
+            ],
+            "markers": [
+              {
+                "file": "lib/index.js",
+                "pattern": "effect\\("
+              },
+              {
+                "file": "lib/index.js",
+                "pattern": "inject\\("
+              },
+              {
+                "file": "lib/index.js",
+                "pattern": "\\.get\\("
+              },
+              {
+                "file": "lib/index.js",
+                "pattern": "\\.on\\("
+              }
+            ]
+          },
+          {
+            "kind": "runtime-export",
+            "package": "@deepseek-ai/cordis",
+            "exportKey": ".",
+            "names": [
+              "Context",
+              "Service",
+              "Logger"
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/host/index.js",
+                "patterns": [
+                  "export\\s+const\\s+name\\s*=\\s*['\"]boost-teamwork['\"]",
+                  "export\\s+const\\s+inject\\s*=\\s*\\[[^\\]]*['\"]commands['\"]",
+                  "export\\s+const\\s+inject\\s*=\\s*\\[[^\\]]*['\"]tools['\"]",
+                  "export\\s+const\\s+inject\\s*=\\s*\\[[^\\]]*['\"]sessionProjections['\"]",
+                  "export\\s+function\\s+apply\\s*\\(",
+                  "ctx\\.effect\\(",
+                  "ctx\\.logger"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "export:host.name",
+        "export:host.inject",
+        "export:host.apply",
+        "call:ctx.effect",
+        "call:ctx.logger"
+      ],
+      "proves": "The host source keeps the Cordis plugin export shape and the installed Cordis version matches the runtime dependency with the used context APIs present.",
+      "doesNotProve": "It does not boot Cordis or verify plugin activation order."
+    },
+    {
+      "id": "host-session-projections-service",
+      "severity": "required",
+      "group": "host",
+      "use": {
+        "file": "src/host/index.js",
+        "field": "export const inject",
+        "detail": "Declares sessionProjections as a required Cordis service."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-session-projection",
+        "export": "SessionProjectionRegistry",
+        "detail": "Cordis service sessionProjections is provided by SessionProjectionRegistry; declaring it required gates plugin activation on that service."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-session-projection",
+            "version": "runtime",
+            "exports": [
+              "."
+            ],
+            "markers": [
+              {
+                "file": "lib/index.js",
+                "pattern": "super\\([A-Za-z_$][\\w$]*,\\s*[\"'`]sessionProjections[\"'`]\\)"
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "register(definition"
+              }
+            ]
+          },
+          {
+            "kind": "runtime-export",
+            "package": "@deepseek-ai/dsh-session-projection",
+            "exportKey": ".",
+            "names": [
+              "SessionProjectionRegistry"
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "service:sessionProjections"
+      ],
+      "proves": "The installed session-projection package is at the runtime version and still provides the sessionProjections Cordis service.",
+      "doesNotProve": "It does not prove the plugin registers or consumes projections; it declares the service only."
+    },
+    {
+      "id": "host-commands-register",
+      "severity": "required",
+      "group": "host",
+      "use": {
+        "file": "src/host/index.js",
+        "symbol": "ctx.commands.register({ name: 'boost' | 'teamwork', input: { hint }, handler(invocation) })",
+        "detail": "Registers /boost and /teamwork; handlers use invocation.rawInput, invocation.agent.id and invocation.agent.followup."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-commands",
+        "export": "CommandRuntime",
+        "detail": "commands.register(CommandDefinition) returns a disposer; CommandInvocation exposes rawInput and agent (including followup); handler results are { kind: \"success\" | \"error\", text }."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-commands",
+            "version": "runtime",
+            "exports": [
+              "."
+            ],
+            "markers": [
+              {
+                "file": "lib/index.js",
+                "pattern": "super\\([A-Za-z_$][\\w$]*,\\s*[\"'`]commands[\"'`]\\)"
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "register(definition"
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "rawInput"
+              }
+            ]
+          },
+          {
+            "kind": "runtime-export",
+            "package": "@deepseek-ai/dsh-commands",
+            "exportKey": ".",
+            "names": [
+              "CommandRuntime"
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/host/index.js",
+                "patterns": [
+                  "ctx\\.commands\\.register\\(\\s*\\{",
+                  "ctx\\.commands\\.register\\(\\s*\\{[\\s\\S]{0,160}?name:\\s*['\"]boost['\"]",
+                  "name:\\s*['\"]teamwork['\"]",
+                  "invocation\\.rawInput",
+                  "invocation\\.agent\\.id",
+                  "invocation\\.agent\\.followup\\("
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "service:commands",
+        "call:commands.register"
+      ],
+      "proves": "The commands service, its register API, the rawInput invocation field and the CommandRuntime export remain present in the installed runtime; the plugin still registers both commands.",
+      "doesNotProve": "It does not dispatch a command or prove UI rendering of results."
+    },
+    {
+      "id": "host-tools-register",
+      "severity": "required",
+      "group": "host",
+      "use": {
+        "file": "src/host/index.js",
+        "symbol": "ctx.tools.register({ name, description, parameters, output: { schema, render }, execute(args, exec) })",
+        "detail": "Registers six model tools: bt_status, bt_boost_triage, bt_boost_verify, bt_teamwork_draft, bt_submit_report, bt_run_command."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-tools",
+        "export": "ToolsService",
+        "detail": "tools.register(ToolDefinition) validates and inserts a tool in the calling scope and returns a disposer; ToolDefinition accepts parameters, output { schema, render } and execute(args, exec) where exec carries the invoking agent."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-tools",
+            "version": "runtime",
+            "exports": [
+              "."
+            ],
+            "markers": [
+              {
+                "file": "lib/index.js",
+                "pattern": "super\\([A-Za-z_$][\\w$]*,\\s*[\"'`]tools[\"'`]\\)"
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "assertToolDefinition("
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "register(tool)"
+              }
+            ]
+          },
+          {
+            "kind": "runtime-export",
+            "package": "@deepseek-ai/dsh-tools",
+            "exportKey": ".",
+            "names": [
+              "ToolsService"
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/host/index.js",
+                "patterns": [
+                  "ctx\\.tools\\.register\\(\\s*\\{",
+                  "name:\\s*['\"]bt_status['\"]",
+                  "name:\\s*['\"]bt_boost_triage['\"]",
+                  "name:\\s*['\"]bt_boost_verify['\"]",
+                  "name:\\s*['\"]bt_teamwork_draft['\"]",
+                  "name:\\s*['\"]bt_submit_report['\"]",
+                  "name:\\s*['\"]bt_run_command['\"]",
+                  "parameters:\\s*\\{",
+                  "output:\\s*textOut\\(\\)",
+                  "async\\s+execute\\(args,\\s*exec\\)",
+                  "exec\\.agent\\?\\.id"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "service:tools",
+        "call:tools.register"
+      ],
+      "proves": "The tools service, its definition validation, register API and ToolsService export remain present; the plugin still declares six named tools and their output/execute shape.",
+      "doesNotProve": "It does not invoke a tool or validate the runtime ToolDefinition parameters/output schema semantics."
+    },
+    {
+      "id": "host-tools-guard",
+      "severity": "required",
+      "group": "host",
+      "use": {
+        "file": "src/host/index.js",
+        "symbol": "ctx.tools.guard((exec) => denial | undefined)",
+        "detail": "Synchronous restricted-role hard guard; reads exec.name and exec.agent, queries subagents.namesOf and denies with { reason, info: { code, name } }."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-tools",
+        "detail": "ToolsService.guard(ToolGuard) registers a monotonic denial evaluated by checkGuards(exec); a denial may be a string or { reason, info }."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-tools",
+            "version": "runtime",
+            "exports": [
+              "."
+            ],
+            "markers": [
+              {
+                "file": "lib/index.js",
+                "contains": "guard(guard)"
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "checkGuards(exec"
+              }
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/host/index.js",
+                "patterns": [
+                  "ctx\\.tools\\.guard\\(\\(exec\\)",
+                  "exec\\.name",
+                  "exec\\.agent",
+                  "namesOf\\?\\.\\(exec\\.agent\\)",
+                  "info:\\s*\\{\\s*code:\\s*['\"]BOOST_TEAMWORK_READ_ONLY['\"]"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "call:tools.guard"
+      ],
+      "proves": "The installed tools package still exposes guard/checkGuards with the expected hook names and the plugin still installs its guard.",
+      "doesNotProve": "It does not execute a tool call through the pipeline to observe a denial."
+    },
+    {
+      "id": "host-tools-restrict",
+      "severity": "required",
+      "group": "host",
+      "use": {
+        "file": "src/host/adapter.js",
+        "symbol": "scopedTools.restrict({ deny: [...] }) on child.ctx.tools",
+        "detail": "Applies the role tool policy to the child agent own scoped context; fails closed if child.ctx or tools.restrict is unavailable."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-tools",
+        "detail": "ToolsService.restrict({ allow?, deny? }) requires a scoped agent context, returns a disposer and rejects unscoped or reserved run_code filters."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-tools",
+            "version": "runtime",
+            "exports": [
+              "."
+            ],
+            "markers": [
+              {
+                "file": "lib/index.js",
+                "contains": "restrict(filter)"
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "requires a scoped context"
+              }
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/host/adapter.js",
+                "patterns": [
+                  "child\\?\\.ctx\\?\\.tools",
+                  "scopedTools\\.restrict\\(\\s*\\{\\s*deny:",
+                  "typeof scopedTools\\?\\.restrict\\s*!==\\s*['\"]function['\"]"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "call:tools.restrict"
+      ],
+      "proves": "The installed tools package still implements restrict and requires a scoped context; the adapter still restricts the child own scoped tools.",
+      "doesNotProve": "It does not run an activation to observe the inherited tool mask."
+    },
+    {
+      "id": "host-action-cards-kind",
+      "severity": "required",
+      "group": "host",
+      "use": {
+        "file": "src/host/index.js",
+        "symbol": "actionCards.register({ action, details, verbs, statusGuidance, statusFields, act }) and cards.record(agent, decision)",
+        "detail": "Registers the boost-teamwork-decision Action Card kind and records user decisions."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-action-cards",
+        "export": "ActionCards",
+        "detail": "ActionCards.register(ActionCardKind) requires action, a details validator with safeParse (Zod-compatible), verbs and act plus optional statusGuidance/statusFields; record(agent, decision) appends a decision for a registered kind."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-action-cards",
+            "version": "runtime",
+            "exports": [
+              "."
+            ],
+            "markers": [
+              {
+                "file": "lib/index.js",
+                "pattern": "super\\([A-Za-z_$][\\w$]*,\\s*[\"'`]actionCards[\"'`]\\)"
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "register(kind"
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "record(agent"
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "statusGuidance"
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "safeParse"
+              }
+            ]
+          },
+          {
+            "kind": "runtime-export",
+            "package": "@deepseek-ai/dsh-action-cards",
+            "exportKey": ".",
+            "names": [
+              "ActionCards"
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/host/index.js",
+                "patterns": [
+                  "cards\\.register\\(\\s*\\{",
+                  "action:\\s*CARD_ACTION",
+                  "details:\\s*cardDetailsSchema",
+                  "verbs:\\s*\\{",
+                  "statusGuidance:",
+                  "statusFields:",
+                  "cards\\.record\\(agent,\\s*decision\\)"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "service:actionCards",
+        "call:actionCards.register",
+        "call:actionCards.record"
+      ],
+      "proves": "The action-cards host package still provides the actionCards service with register/record and details validation markers; the plugin still registers and records its card kind.",
+      "doesNotProve": "It does not click a card or prove that DSH accepts this hand-written details validator at runtime."
+    },
+    {
+      "id": "action-card-fence",
+      "severity": "required",
+      "group": "host",
+      "use": {
+        "files": [
+          "src/host/index.js",
+          "src/host/runtime.js"
+        ],
+        "symbol": "```action-card fenced block",
+        "detail": "Tool results and runtime prompts instruct the model to emit a fenced action-card block with { action, title, brief, details }; CARD_ACTION is boost-teamwork-decision."
+      },
+      "contract": {
+        "packages": [
+          "@deepseek-ai/dsh-action-cards",
+          "@deepseek-ai/dsh-client-ui-action-cards"
+        ],
+        "detail": "Host action-cards recovers action-card fenced blocks from answers; the Web action-cards client hides that fence from answer markdown."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-action-cards",
+            "version": "runtime",
+            "exports": [
+              "."
+            ],
+            "markers": [
+              {
+                "file": "lib/index.js",
+                "contains": "\"action-card\""
+              }
+            ]
+          },
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-client-ui-action-cards",
+            "version": "runtime",
+            "exports": [
+              ".",
+              "./client"
+            ],
+            "markers": [
+              {
+                "file": "lib/client.js",
+                "contains": "action-card"
+              }
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/host/index.js",
+                "contains": [
+                  "```action-card"
+                ]
+              },
+              {
+                "file": "src/host/runtime.js",
+                "contains": [
+                  "```action-card"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "contract:action-card-fence"
+      ],
+      "proves": "The installed host and client action-cards bundles still reference the action-card fence, and the plugin still emits that fence.",
+      "doesNotProve": "It does not parse model answers or render a card in the browser."
+    },
+    {
+      "id": "host-web-server-routes",
+      "severity": "required",
+      "group": "host",
+      "use": {
+        "file": "src/host/index.js",
+        "symbol": "webServer.register({ kind: 'exact', path: '/api/boost-teamwork/{state,events,actions}', auth: 'required', handler(req, res, peer) })",
+        "detail": "Optional Cordis service webServer; three authenticated routes register inside ctx.inject([webServer])."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-host-webserver",
+        "export": "WebServer",
+        "detail": "WebServer.register(WebRoute) accepts kind exact|prefix, path, handler(req, res, peer) and an optional auth policy (required default); returns a disposer."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-host-webserver",
+            "version": "runtime",
+            "exports": [
+              "."
+            ],
+            "markers": [
+              {
+                "file": "lib/index.js",
+                "pattern": "super\\([A-Za-z_$][\\w$]*,\\s*[\"'`]webServer[\"'`]\\)"
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "register(route)"
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "\"exact\""
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "\"required\""
+              }
+            ]
+          },
+          {
+            "kind": "runtime-export",
+            "package": "@deepseek-ai/dsh-host-webserver",
+            "exportKey": ".",
+            "names": [
+              "WebServer"
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/host/index.js",
+                "patterns": [
+                  "ctx\\.inject\\(\\['webServer'\\]",
+                  "webServer\\.register\\(\\s*\\{",
+                  "kind:\\s*['\"]exact['\"]",
+                  "path:\\s*['\"]/api/boost-teamwork/state['\"]",
+                  "path:\\s*['\"]/api/boost-teamwork/events['\"]",
+                  "path:\\s*['\"]/api/boost-teamwork/actions['\"]",
+                  "auth:\\s*['\"]required['\"]",
+                  "handler:\\s*\\(req,\\s*res,\\s*peer\\)"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "service:webServer",
+        "call:webServer.register"
+      ],
+      "proves": "The installed web server package still provides the webServer service and accepts exact/required route registrations; the plugin still registers all three routes.",
+      "doesNotProve": "It does not send HTTP requests or verify authentication admission behavior."
+    },
+    {
+      "id": "host-subagents-activation",
+      "severity": "required",
+      "group": "host",
+      "use": {
+        "file": "src/host/adapter.js",
+        "symbol": "subagents.startActivation(spec) and subagents.namesOf(agent)",
+        "detail": "Starts child activations with provider, label, name, delivery parent, prompt, parent, cwd, agentOptions, maxDepth and signal; consumes childId, name, result { output, stopReason }, dispose and interrupt; namesOf(...).self resolves child role names."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-subagent",
+        "export": "SubagentRuntime",
+        "detail": "Cordis service subagents exposes startActivation(SubagentActivationSpec) returning SubagentActivation and namesOf(agent) returning member names."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-subagent",
+            "version": "runtime",
+            "exports": [
+              "."
+            ],
+            "markers": [
+              {
+                "file": "lib/index.js",
+                "pattern": "super\\([A-Za-z_$][\\w$]*,\\s*[\"'`]subagents[\"'`]\\)"
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "startActivation("
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "namesOf("
+              }
+            ]
+          },
+          {
+            "kind": "runtime-export",
+            "package": "@deepseek-ai/dsh-subagent",
+            "exportKey": ".",
+            "names": [
+              "SubagentRuntime"
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/host/adapter.js",
+                "patterns": [
+                  "subagents\\.startActivation\\(\\s*\\{",
+                  "delivery:\\s*['\"]parent['\"]",
+                  "prompt:\\s*\\[\\{ type:\\s*['\"]text['\"], text \\}\\]",
+                  "agentOptions",
+                  "activation\\.childId",
+                  "activation\\.interrupt\\?\\.\\(",
+                  "activation\\.result",
+                  "activation\\.dispose",
+                  "res\\.output",
+                  "res\\.stopReason"
+                ]
+              },
+              {
+                "file": "src/host/index.js",
+                "patterns": [
+                  "ctx\\.get\\(['\"]subagents['\"]\\)",
+                  "namesOf\\?\\.\\(exec\\.agent\\)"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "service:subagents",
+        "call:subagents.startActivation",
+        "call:subagents.namesOf"
+      ],
+      "proves": "The installed subagent package still provides the subagents service and its startActivation/namesOf methods; the adapter still calls them with the expected fields.",
+      "doesNotProve": "It does not start a child agent or validate the activation spec/result shapes at runtime."
+    },
+    {
+      "id": "host-agent-surface",
+      "severity": "required",
+      "group": "host",
+      "use": {
+        "files": [
+          "src/host/adapter.js",
+          "src/host/index.js",
+          "src/host/runtime.js"
+        ],
+        "symbol": "ctx.get('agents').get(id), agent.followup(userMessage), agent.session.header.origin/cwd",
+        "detail": "Looks up live agents by id, rejects subagent-origin sessions, checks agent identity and wakes agents with followup messages."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-agent",
+        "export": "AgentRegistry",
+        "detail": "Cordis service agents provides get(id) returning Agent; Agent exposes followup(UserMessage), id and session.header.origin/cwd; a live agent scoped context is agent.ctx (used for tools.restrict)."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-agent",
+            "version": "runtime",
+            "exports": [
+              "."
+            ],
+            "markers": [
+              {
+                "file": "lib/index.js",
+                "pattern": "super\\([A-Za-z_$][\\w$]*,\\s*[\"'`]agents[\"'`]\\)"
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "agent/created"
+              },
+              {
+                "file": "src/runtime-types.ts",
+                "pattern": "followup\\(message: UserMessage\\): void"
+              }
+            ]
+          },
+          {
+            "kind": "runtime-export",
+            "package": "@deepseek-ai/dsh-agent",
+            "exportKey": ".",
+            "names": [
+              "AgentRegistry"
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/host/adapter.js",
+                "patterns": [
+                  "agents\\?\\.get\\?\\.\\(childId\\)",
+                  "agent\\.followup\\(createUserMessage\\(",
+                  "child\\?\\.ctx"
+                ]
+              },
+              {
+                "file": "src/host/runtime.js",
+                "patterns": [
+                  "ctx\\.get\\(['\"]agents['\"]\\)",
+                  "agents\\?\\.get\\?\\.\\(run\\.sessionId\\)",
+                  "agent\\.session\\?\\.header\\?\\.origin === ['\"]subagent['\"]"
+                ]
+              },
+              {
+                "file": "src/host/index.js",
+                "patterns": [
+                  "ctx\\.get\\(['\"]agents['\"]\\)\\?\\.get\\?\\.\\(agent\\.id\\)",
+                  "invocation\\.agent\\.followup\\(",
+                  "agent\\?\\.session\\?\\.header\\?\\.origin !== ['\"]subagent['\"]"
+                ]
+              },
+              {
+                "file": "src/host/message.js",
+                "contains": [
+                  "source = { kind: 'user' }",
+                  "role: 'user'"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "service:agents",
+        "call:agents.get",
+        "call:agent.followup"
+      ],
+      "proves": "The installed agent package provides agents and its Agent type still declares followup; the plugin still uses live-agent lookup, origin checks and followup with a local user-role message.",
+      "doesNotProve": "It does not wake an agent, prove message delivery/ordering, or validate the full UserMessage shape against the installed DSH runtime."
+    },
+    {
+      "id": "host-session-events",
+      "severity": "required",
+      "group": "host",
+      "use": {
+        "file": "src/host/runtime.js",
+        "symbol": "ctx.on('session/event', (session, event) => ...) and ctx.on('agent/created', (payload) => ...)",
+        "detail": "Uses session.id, session.header.origin, event.type 'turn/end', and payload.agent.id."
+      },
+      "contract": {
+        "packages": [
+          "@deepseek-ai/dsh-session",
+          "@deepseek-ai/dsh-agent"
+        ],
+        "detail": "DSH emits session/event(session, event) with Session and SessionEvent; agent/created carries { agent, source, signal? }."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-session",
+            "version": "runtime",
+            "exports": [
+              "."
+            ],
+            "markers": [
+              {
+                "file": "src/index.ts",
+                "contains": "'session/event'"
+              }
+            ]
+          },
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-agent",
+            "version": "runtime",
+            "exports": [
+              "."
+            ],
+            "markers": [
+              {
+                "file": "lib/index.js",
+                "contains": "\"agent/created\""
+              }
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/host/runtime.js",
+                "patterns": [
+                  "ctx\\.on\\(['\"]session/event['\"]",
+                  "ctx\\.on\\(['\"]agent/created['\"]",
+                  "event\\.type !== ['\"]turn/end['\"]",
+                  "payload\\?\\.agent"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "event:session/event",
+        "event:agent/created"
+      ],
+      "proves": "The installed session and agent packages still declare the session/event and agent/created event names; the runtime still subscribes to both.",
+      "doesNotProve": "It does not observe emitted events or their ordering/payloads at runtime."
+    },
+    {
+      "id": "host-working-directory-service",
+      "severity": "informational",
+      "group": "host",
+      "use": {
+        "file": "src/host/runtime.js",
+        "symbol": "ctx.get('workingDirectory').get(agent?.session)",
+        "detail": "Optional fallback used as the source repository when no explicit root is passed."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-working-directory",
+        "export": "WorkingDirectoryService",
+        "detail": "Optional Cordis service workingDirectory exposes get(session) returning a path."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-working-directory",
+            "version": "runtime",
+            "exports": [
+              "."
+            ],
+            "markers": [
+              {
+                "file": "lib/index.js",
+                "pattern": "super\\([A-Za-z_$][\\w$]*,\\s*[\"'`]workingDirectory[\"'`]\\)"
+              },
+              {
+                "file": "lib/index.js",
+                "contains": "get("
+              }
+            ]
+          },
+          {
+            "kind": "runtime-export",
+            "package": "@deepseek-ai/dsh-working-directory",
+            "exportKey": ".",
+            "names": [
+              "WorkingDirectoryService"
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/host/runtime.js",
+                "patterns": [
+                  "ctx\\.get\\(['\"]workingDirectory['\"]",
+                  "wd\\?\\.get\\?\\.\\(agent\\?\\.session\\)"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "service:workingDirectory"
+      ],
+      "proves": "The working-directory package provides the optional service the plugin probes; the plugin still falls back gracefully if it is unavailable.",
+      "doesNotProve": "It does not prove repository selection for a real session; absence is tolerated by design."
+    },
+    {
+      "id": "host-optional-service-probes",
+      "severity": "informational",
+      "group": "host",
+      "use": {
+        "file": "src/host/index.js",
+        "symbol": "const OPTIONAL = ['subagents', 'goals', 'systemPrompt', 'agentTeams', 'worktrees', 'storageDomain', 'agentDefaultModel', 'jobs', 'webServer', 'actionCards', 'agents', 'workingDirectory']",
+        "detail": "apply() dynamically probes each optional service via ctx.get(svc) and ctx.inject([svc], ...) and records availability only."
+      },
+      "contract": {
+        "packages": [
+          "@deepseek-ai/dsh-subagent",
+          "@deepseek-ai/dsh-goal",
+          "@deepseek-ai/dsh-system-prompt",
+          "@deepseek-ai/dsh-agent-team",
+          "@deepseek-ai/dsh-experimental-worktree",
+          "@deepseek-ai/dsh-storage-domain",
+          "@deepseek-ai/dsh-agent-default-model",
+          "@deepseek-ai/dsh-jobs",
+          "@deepseek-ai/dsh-host-webserver",
+          "@deepseek-ai/dsh-action-cards",
+          "@deepseek-ai/dsh-agent",
+          "@deepseek-ai/dsh-working-directory"
+        ],
+        "detail": "Optional DSH services are discovered by Cordis service name; absence is tolerated and only changes which host integrations are attempted."
+      },
+      "probe": {
+        "kind": "service-providers",
+        "services": [
+          {
+            "service": "subagents",
+            "candidates": [
+              {
+                "package": "@deepseek-ai/dsh-subagent",
+                "file": "lib/index.js"
+              }
+            ]
+          },
+          {
+            "service": "goals",
+            "candidates": [
+              {
+                "package": "@deepseek-ai/dsh-goal",
+                "file": "lib/index.js"
+              }
+            ]
+          },
+          {
+            "service": "systemPrompt",
+            "candidates": [
+              {
+                "package": "@deepseek-ai/dsh-system-prompt",
+                "file": "lib/index.js"
+              }
+            ]
+          },
+          {
+            "service": "agentTeams",
+            "candidates": [
+              {
+                "package": "@deepseek-ai/dsh-agent-team",
+                "file": "lib/index.js"
+              }
+            ]
+          },
+          {
+            "service": "worktrees",
+            "candidates": [
+              {
+                "package": "@deepseek-ai/dsh-experimental-worktree",
+                "file": "lib/index.js"
+              }
+            ]
+          },
+          {
+            "service": "storageDomain",
+            "candidates": [
+              {
+                "package": "@deepseek-ai/dsh-storage-domain",
+                "file": "lib/index.js"
+              }
+            ]
+          },
+          {
+            "service": "agentDefaultModel",
+            "candidates": [
+              {
+                "package": "@deepseek-ai/dsh-agent-default-model",
+                "file": "lib/index.js"
+              }
+            ]
+          },
+          {
+            "service": "jobs",
+            "candidates": [
+              {
+                "package": "@deepseek-ai/dsh-jobs",
+                "file": "lib/index.js"
+              }
+            ]
+          },
+          {
+            "service": "webServer",
+            "candidates": [
+              {
+                "package": "@deepseek-ai/dsh-host-webserver",
+                "file": "lib/index.js"
+              }
+            ]
+          },
+          {
+            "service": "actionCards",
+            "candidates": [
+              {
+                "package": "@deepseek-ai/dsh-action-cards",
+                "file": "lib/index.js"
+              }
+            ]
+          },
+          {
+            "service": "agents",
+            "candidates": [
+              {
+                "package": "@deepseek-ai/dsh-agent",
+                "file": "lib/index.js"
+              }
+            ]
+          },
+          {
+            "service": "workingDirectory",
+            "candidates": [
+              {
+                "package": "@deepseek-ai/dsh-working-directory",
+                "file": "lib/index.js"
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "dynamic:optional-services"
+      ],
+      "proves": "Every service name in the dynamic OPTIONAL probe list is provided by at least one package in the installed DSH.",
+      "doesNotProve": "It does not exercise the dynamic loop or verify each absence fallback path; the dynamic use is explicit in this table rather than source-detected."
+    },
+    {
+      "id": "client-module-loader-registration",
+      "severity": "required",
+      "group": "client",
+      "use": {
+        "file": "src/client/client.js",
+        "symbol": "window.__ModuleLoader__.load({ id: 'dsh-boost-teamwork', factory(require) { const React = require('react'); ... } })",
+        "detail": "Single browser bundle registration queued by DSH before the module system boots."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-client-modules",
+        "detail": "DSH's boot queue defines window.__ModuleLoader__.load({ id, factory }); the module system later calls factory(require), and the installed Web bundles rely on react being a baseline external module."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-client-modules",
+            "version": "runtime",
+            "exports": [
+              ".",
+              "./client"
+            ],
+            "markers": [
+              {
+                "file": "lib/index.js",
+                "contains": "__ModuleLoader__"
+              },
+              {
+                "file": "lib/index.js",
+                "pattern": "platform\\s*!==\\s*[\"'`]web[\"'`]"
+              },
+              {
+                "file": "lib/client.js",
+                "contains": "createClientModuleSystem"
+              }
+            ]
+          },
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-client-ui-conversation",
+            "version": "runtime",
+            "exports": [
+              ".",
+              "./client"
+            ],
+            "markers": [
+              {
+                "file": "lib/client.js",
+                "pattern": "require\\([`\"']react[`\"']\\)"
+              }
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/client/client.js",
+                "patterns": [
+                  "window\\.__ModuleLoader__\\.load\\(\\s*\\{",
+                  "id:\\s*['\"]dsh-boost-teamwork['\"]",
+                  "factory\\(require\\)",
+                  "require\\(\\s*['\"]react['\"]\\s*\\)"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "global:__ModuleLoader__.load",
+        "client:require:react"
+      ],
+      "proves": "The installed client-modules package still defines the __ModuleLoader__.load queue and exposes createClientModuleSystem; a first-party Web bundle still requires the react external; the plugin still registers its id and requires react.",
+      "doesNotProve": "It does not execute the bundle in a browser or prove that react is supplied by the current page boot."
+    },
+    {
+      "id": "client-slots-service",
+      "severity": "required",
+      "group": "client",
+      "use": {
+        "file": "src/client/client.js",
+        "symbol": "return { inject: ['slots', 'locale'], apply(ctx) { ctx.slots.inject(...); ctx.slots.register(...) } }",
+        "detail": "Registers the run bar, command rows, main panel and sidebar panel icon into declared slots."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-client-ui-renderer",
+        "export": "SlotRegistry",
+        "detail": "Cordis client service slots (provided by dsh-client-ui-renderer, backed by dsh-client-ui-slots SlotCore) exposes inject(key, callback) and register(options, component); register throws when a slot name is not declared by its parent entry."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-client-ui-renderer",
+            "version": "runtime",
+            "exports": [
+              ".",
+              "./client"
+            ],
+            "markers": [
+              {
+                "file": "lib/client.js",
+                "pattern": "super\\([A-Za-z_$][\\w$]*,\\s*[\"'`]slots[\"'`]\\)"
+              },
+              {
+                "file": "lib/client.js",
+                "contains": "inject(key"
+              },
+              {
+                "file": "lib/client.js",
+                "contains": "register(options"
+              }
+            ]
+          },
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-client-ui-slots",
+            "version": "runtime",
+            "exports": [
+              ".",
+              "./client"
+            ],
+            "markers": [
+              {
+                "file": "lib/client.js",
+                "contains": "SlotCore"
+              }
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/client/client.js",
+                "patterns": [
+                  "inject:\\s*\\[[^\\]]*['\"]slots['\"]",
+                  "inject:\\s*\\[[^\\]]*['\"]locale['\"]",
+                  "apply\\(ctx\\)",
+                  "ctx\\.slots\\.inject\\(",
+                  "ctx\\.slots\\.register\\("
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "service:slots",
+        "call:slots.inject",
+        "call:slots.register"
+      ],
+      "proves": "The installed renderer/slots packages still provide the slots service with inject/register and the plugin still declares slots and registers into it.",
+      "doesNotProve": "It does not render the UI or prove slot resolution in a browser."
+    },
+    {
+      "id": "client-locale-service",
+      "severity": "required",
+      "group": "client",
+      "use": {
+        "file": "src/client/client.js",
+        "symbol": "ctx.locale.register(NS, { zh: ZH, en: EN })",
+        "detail": "Registers the boost-teamwork locale namespace used by every slot and the card body."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-client-locale",
+        "detail": "Cordis client service locale exposes register(ns, dicts) for a namespace with BCP 47 locale keys and returns a disposer."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-client-locale",
+            "version": "runtime",
+            "exports": [
+              ".",
+              "./client"
+            ],
+            "markers": [
+              {
+                "file": "lib/client.js",
+                "pattern": "provide\\([\"'`]locale[\"'`]"
+              },
+              {
+                "file": "lib/client.js",
+                "contains": "register(ns"
+              }
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/client/client.js",
+                "patterns": [
+                  "ctx\\.locale\\.register\\(NS,\\s*\\{\\s*zh:\\s*ZH,\\s*en:\\s*EN\\s*\\}\\)"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "service:locale",
+        "call:locale.register"
+      ],
+      "proves": "The installed locale package still provides the locale service with register and the plugin still registers its zh/en dictionaries.",
+      "doesNotProve": "It does not prove translated copy renders in the UI."
+    },
+    {
+      "id": "client-slot-conversation-input-dock",
+      "severity": "required",
+      "group": "client",
+      "use": {
+        "file": "src/client/client.js",
+        "symbol": "ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({ name: 'conversation.input.dock', id: 'boost-teamwork', order: 30, locale: NS }, RunBar))",
+        "detail": "Session-scoped run bar above the composer."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-client-ui-conversation",
+        "detail": "dsh-client-ui-conversation declares slot conversation.input.dock as a session-scoped list; a missing declaration makes register throw."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-client-ui-conversation",
+            "version": "runtime",
+            "exports": [
+              ".",
+              "./client"
+            ],
+            "markers": [
+              {
+                "file": "lib/client.js",
+                "contains": "conversation.input.dock"
+              }
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/client/client.js",
+                "patterns": [
+                  "ctx\\.slots\\.inject\\(['\"]conversation\\.input\\.dock['\"]",
+                  "name:\\s*['\"]conversation\\.input\\.dock['\"]"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "slot:conversation.input.dock"
+      ],
+      "proves": "The installed conversation UI bundle still declares the conversation.input.dock slot name and the plugin still registers there.",
+      "doesNotProve": "It does not prove the run bar renders in the composer."
+    },
+    {
+      "id": "client-slot-conversation-commandview",
+      "severity": "required",
+      "group": "client",
+      "use": {
+        "file": "src/client/client.js",
+        "symbol": "ctx.slots.inject('conversation.chat.commandview', () => ctx.slots.register({ name: 'conversation.chat.commandview', key: 'boost'|'teamwork', locale: NS }, CommandRow))",
+        "detail": "Keyed command rows for /boost and /teamwork."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-client-ui-chat",
+        "detail": "dsh-client-ui-chat declares keyed session-scoped slot conversation.chat.commandview."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-client-ui-chat",
+            "version": "runtime",
+            "exports": [
+              ".",
+              "./client"
+            ],
+            "markers": [
+              {
+                "file": "lib/client.js",
+                "contains": "conversation.chat.commandview"
+              }
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/client/client.js",
+                "patterns": [
+                  "ctx\\.slots\\.inject\\(['\"]conversation\\.chat\\.commandview['\"]",
+                  "name:\\s*['\"]conversation\\.chat\\.commandview['\"]",
+                  "key:\\s*['\"]boost['\"]",
+                  "key:\\s*['\"]teamwork['\"]"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "slot:conversation.chat.commandview"
+      ],
+      "proves": "The installed chat UI bundle still declares conversation.chat.commandview and the plugin still registers both keys.",
+      "doesNotProve": "It does not prove command row rendering or dispatch."
+    },
+    {
+      "id": "client-slot-main",
+      "severity": "required",
+      "group": "client",
+      "use": {
+        "file": "src/client/client.js",
+        "symbol": "ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID, locale: NS }, OrchestrationPanel))",
+        "detail": "Main-area keyed panel boost-teamwork."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-client-ui-layout",
+        "detail": "dsh-client-ui-layout declares root slot main as keyed; a registration needs a key."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-client-ui-layout",
+            "version": "runtime",
+            "exports": [
+              ".",
+              "./client"
+            ],
+            "markers": [
+              {
+                "file": "lib/client.js",
+                "pattern": "[\"'`]main[\"'`]\\s*:\\s*\\{\\s*kind:\\s*[\"'`]keyed[\"'`]"
+              }
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/client/client.js",
+                "patterns": [
+                  "ctx\\.slots\\.inject\\(['\"]main['\"]",
+                  "name:\\s*['\"]main['\"]",
+                  "key:\\s*PANEL_ID"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "slot:main"
+      ],
+      "proves": "The installed layout UI bundle still declares main as a keyed slot and the plugin still registers the boost-teamwork key.",
+      "doesNotProve": "It does not prove the panel opens in the layout."
+    },
+    {
+      "id": "client-slot-sidebar-panellist",
+      "severity": "required",
+      "group": "client",
+      "use": {
+        "file": "src/client/client.js",
+        "symbol": "ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 20, label: () => 'Boost + Teamwork' }, icon))",
+        "detail": "Sidebar panel icon entry boost-teamwork."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-client-ui-sidebar",
+        "detail": "dsh-client-ui-sidebar declares root list slot sidebar.panellist."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-client-ui-sidebar",
+            "version": "runtime",
+            "exports": [
+              ".",
+              "./client"
+            ],
+            "markers": [
+              {
+                "file": "lib/client.js",
+                "contains": "sidebar.panellist"
+              }
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/client/client.js",
+                "patterns": [
+                  "ctx\\.slots\\.inject\\(['\"]sidebar\\.panellist['\"]",
+                  "name:\\s*['\"]sidebar\\.panellist['\"]",
+                  "id:\\s*PANEL_ID"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "slot:sidebar.panellist"
+      ],
+      "proves": "The installed sidebar UI bundle still declares sidebar.panellist and the plugin still registers its panel entry.",
+      "doesNotProve": "It does not prove the sidebar icon renders."
+    },
+    {
+      "id": "client-action-cards-body",
+      "severity": "required",
+      "group": "client",
+      "use": {
+        "file": "src/client/client.js",
+        "symbol": "ctx.inject(['actionCards'], scope => { const reg = scope.get('actionCards') || scope.actionCards; reg.register({ action: ACTION, locale: NS, Body: DecisionCardBody }); })",
+        "detail": "Supplies the card body for action boost-teamwork-decision."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-client-ui-action-cards",
+        "detail": "The action-cards client plugin provides client service actionCards whose register({ action, locale, Body }) registers one card body; the package row is injected via dsh.client.inject."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-client-ui-action-cards",
+            "version": "runtime",
+            "exports": [
+              ".",
+              "./client"
+            ],
+            "markers": [
+              {
+                "file": "lib/client.js",
+                "pattern": "provide\\([\"'`]actionCards[\"'`]"
+              },
+              {
+                "file": "lib/client.js",
+                "contains": "register(descriptor"
+              }
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/client/client.js",
+                "patterns": [
+                  "ctx\\.inject\\(\\['actionCards'\\]",
+                  "scope\\.get\\(['\"]actionCards['\"]\\)",
+                  "reg\\.register\\(\\s*\\{\\s*action:\\s*ACTION",
+                  "Body:\\s*DecisionCardBody"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "service:actionCards",
+        "call:actionCards.register"
+      ],
+      "proves": "The installed client action-cards bundle still provides the actionCards service with register and the plugin still registers the DecisionCardBody for its action.",
+      "doesNotProve": "It does not render or act on a card in the browser."
+    },
+    {
+      "id": "client-layout-service",
+      "severity": "informational",
+      "group": "client",
+      "use": {
+        "file": "src/client/client.js",
+        "symbol": "ctx.inject(['layout'], scope => layout.selectPanel(PANEL_ID))",
+        "detail": "Optional 'open in panel' navigation; guarded by typeof selectPanel === 'function'."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-client-ui-layout",
+        "detail": "Layout service is provided by dsh-client-ui-layout and exposes selectPanel(id)."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-client-ui-layout",
+            "version": "runtime",
+            "exports": [
+              ".",
+              "./client"
+            ],
+            "markers": [
+              {
+                "file": "lib/client.js",
+                "pattern": "provide\\([\"'`]layout[\"'`]"
+              },
+              {
+                "file": "lib/client.js",
+                "contains": "selectPanel("
+              }
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/client/client.js",
+                "patterns": [
+                  "ctx\\.inject\\(\\['layout'\\]",
+                  "layout\\.selectPanel\\(PANEL_ID\\)"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "service:layout"
+      ],
+      "proves": "The installed layout client bundle still provides layout.selectPanel; the plugin uses it only when present.",
+      "doesNotProve": "It does not click the open-panel action; absence is tolerated by design."
+    },
+    {
+      "id": "client-ui-workspace-service",
+      "severity": "informational",
+      "group": "client",
+      "use": {
+        "file": "src/client/client.js",
+        "symbol": "ctx.inject(['uiWorkspace'], scope => ws.openSession(id))",
+        "detail": "Optional open-session navigation; guarded by typeof openSession === \"function\"."
+      },
+      "contract": {
+        "package": "@deepseek-ai/dsh-client-ui-workspace",
+        "detail": "Cordis client service uiWorkspace is provided by UiWorkspaceService and exposes openSession(sessionId)."
+      },
+      "probe": {
+        "kind": "all",
+        "probes": [
+          {
+            "kind": "runtime-package",
+            "package": "@deepseek-ai/dsh-client-ui-workspace",
+            "version": "runtime",
+            "exports": [
+              ".",
+              "./client"
+            ],
+            "markers": [
+              {
+                "file": "lib/client.js",
+                "pattern": "super\\([A-Za-z_$][\\w$]*,\\s*[\"'`]uiWorkspace[\"'`]\\)"
+              },
+              {
+                "file": "lib/client.js",
+                "contains": "openSession("
+              }
+            ]
+          },
+          {
+            "kind": "plugin-source",
+            "files": [
+              {
+                "file": "src/client/client.js",
+                "patterns": [
+                  "ctx\\.inject\\(\\['uiWorkspace'\\]",
+                  "ws\\.openSession\\(id\\)"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "covers": [
+        "service:uiWorkspace"
+      ],
+      "proves": "The installed workspace client bundle still provides uiWorkspace.openSession; the plugin uses it only when present.",
+      "doesNotProve": "It does not navigate a session; absence is tolerated by design."
+    }
+  ]
+}
