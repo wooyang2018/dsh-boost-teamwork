@@ -1,6 +1,6 @@
 {
   "name": "dsh-boost-teamwork",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "type": "module",
   "description": "Boost and Teamwork: multi-agent deep-reasoning (/boost) and long-horizon team (/teamwork) orchestration for DeepSeek Harness.",
   "license": "MIT",

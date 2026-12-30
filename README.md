@@ -28,8 +28,8 @@ Open dsh-market in DSH Desktop, search for **Boost + Teamwork**, and install it.
 
 ### From the DSH plugin UI or CLI
 
-- In DSH Desktop, open **Plugins → Add plugin** and enter `dsh-boost-teamwork` (or the exact `dsh-boost-teamwork@0.1.0` right after a release).
-- With the DSH CLI: `dsh plugin --profile web add dsh-boost-teamwork@0.1.0`. Replace `web` with your profile name. An explicit version avoids pnpm's minimum-release-age delay for an npm version published within the last 24 hours.
+- In DSH Desktop, open **Plugins → Add plugin** and enter `dsh-boost-teamwork` (or the exact `dsh-boost-teamwork@0.0.1` right after a release).
+- With the DSH CLI: `dsh plugin --profile web add dsh-boost-teamwork@0.0.1`. Replace `web` with your profile name. An explicit version avoids pnpm's minimum-release-age delay for an npm version published within the last 24 hours.
 - From the GitHub Release tarball: add `https://github.com/wooyang2018/dsh-boost-teamwork/releases/latest/download/dsh-boost-teamwork.tgz` with `dsh plugin --profile <profile> add <tarball>` after quitting DSH Desktop. See [installation.md](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/docs/installation.md) for the Windows tarball helper and EPERM notes.
 
 ### Local build from source
@@ -37,7 +37,7 @@ Open dsh-market in DSH Desktop, search for **Boost + Teamwork**, and install it.
 ```powershell
 pnpm pack --pack-destination "$env:USERPROFILE\.dsh\boost-teamwork-dist"
 # quit DSH Desktop first on Windows
-dsh plugin --profile <profile> add "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.0.tgz"
+dsh plugin --profile <profile> add "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.0.1.tgz"
 ```
 
 ## Features

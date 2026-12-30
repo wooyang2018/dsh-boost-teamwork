@@ -28,8 +28,8 @@ Boost + Teamwork 是一个 [DeepSeek Harness](https://github.com/deepseek-ai/dee
 
 ### 从 DSH 插件界面或 CLI 安装
 
-- DSH Desktop 中打开 **Plugins → Add plugin**，输入 `dsh-boost-teamwork`（刚发布时可写精确版本 `dsh-boost-teamwork@0.1.0`）。
-- 使用 DSH CLI：`dsh plugin --profile web add dsh-boost-teamwork@0.1.0`（把 `web` 换成你的 profile 名；显式写版本可避开 pnpm 对 24 小时内新发布版本的延迟选择）。
+- DSH Desktop 中打开 **Plugins → Add plugin**，输入 `dsh-boost-teamwork`（刚发布时可写精确版本 `dsh-boost-teamwork@0.0.1`）。
+- 使用 DSH CLI：`dsh plugin --profile web add dsh-boost-teamwork@0.0.1`（把 `web` 换成你的 profile 名；显式写版本可避开 pnpm 对 24 小时内新发布版本的延迟选择）。
 - 从 GitHub Release tarball 安装：退出 DSH Desktop 后，把 `https://github.com/wooyang2018/dsh-boost-teamwork/releases/latest/download/dsh-boost-teamwork.tgz` 用 `dsh plugin --profile <profile> add <tarball>` 添加。Windows 本地 tarball 脚本与 EPERM 说明见 [installation.md](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/docs/installation.md)。
 
 ### 从源码本地打包
@@ -37,7 +37,7 @@ Boost + Teamwork 是一个 [DeepSeek Harness](https://github.com/deepseek-ai/dee
 ```powershell
 pnpm pack --pack-destination "$env:USERPROFILE\.dsh\boost-teamwork-dist"
 # Windows 上先完全退出 DSH Desktop
-dsh plugin --profile <profile> add "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.0.tgz"
+dsh plugin --profile <profile> add "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.0.1.tgz"
 ```
 
 ## 功能

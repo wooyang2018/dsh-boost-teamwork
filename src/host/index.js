@@ -16,7 +16,7 @@ export const inject = ['commands', 'tools', 'sessionProjections'];
 const OPTIONAL = ['subagents', 'goals', 'systemPrompt', 'agentTeams', 'worktrees', 'storageDomain', 'agentDefaultModel', 'jobs', 'webServer', 'actionCards', 'agents', 'workingDirectory'];
 const runtimeState = { ready: {}, ctx: undefined };
 
-const VERSION = '0.1.0';
+const VERSION = '0.0.1';
 const CARD_ACTION = 'boost-teamwork-decision';
 
 function textOf(blocks) {
