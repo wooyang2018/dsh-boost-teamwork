@@ -34,7 +34,7 @@ if (Test-Path "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-boost-tea
 ```
 
 重新打开 DSH Desktop，确认 profile `package.json` 中依赖为 `file:...tgz`、bundle 列表包含
-`dsh-boost-teamwork`，且侧栏「Boost + Teamwork」与 Host 工具（4 个 `bt_*`）正常。
+`dsh-boost-teamwork`，且侧栏「Boost + Teamwork」与 Host 工具（5 个 `bt_*`：`bt_status`、`bt_boost_triage`、`bt_boost_verify`、`bt_teamwork_draft`、`bt_submit_report`）正常。
 
 DSH 官方文档（`@deepseek-ai/dsh/docs/user/develop/basic/publish.zh.md`）明确推荐：
 本地目录安装是 `link:`；要交付不可变副本时用 `pnpm pack` 后的 tarball；
