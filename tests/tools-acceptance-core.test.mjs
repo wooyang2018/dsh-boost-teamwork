@@ -825,8 +825,8 @@ test('a complete passing verdict validates with and without a run directory', ()
   // A single versioned plain JSON object survives a JSON round trip.
   assert.deepEqual(JSON.parse(JSON.stringify(document)), document);
   assert.equal(VERDICT_SCHEMA_VERSION, 1);
-  assert.deepEqual([...VERDICT_LAYERS], ['scripted', 'real']);
-  assert.deepEqual([...MODEL_KINDS], ['scripted', 'real']);
+  assert.deepEqual([...VERDICT_LAYERS], ['deterministic', 'scripted', 'real']);
+  assert.deepEqual([...MODEL_KINDS], ['none', 'scripted', 'real']);
   assert.deepEqual([...ENVIRONMENT_STATUSES], ['valid', 'environment-invalid']);
 });
 

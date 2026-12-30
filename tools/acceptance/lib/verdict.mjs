@@ -21,9 +21,9 @@ import {
 /** Version of the verdict document schema. */
 export const VERDICT_SCHEMA_VERSION = 1;
 /** Allowed execution layers. */
-export const VERDICT_LAYERS = Object.freeze(['scripted', 'real']);
+export const VERDICT_LAYERS = Object.freeze(['deterministic', 'scripted', 'real']);
 /** Allowed model kinds. */
-export const MODEL_KINDS = Object.freeze(['scripted', 'real']);
+export const MODEL_KINDS = Object.freeze(['none', 'scripted', 'real']);
 /** Allowed environment statuses. */
 export const ENVIRONMENT_STATUSES = Object.freeze(['valid', 'environment-invalid']);
 
@@ -101,7 +101,7 @@ export function validateVerdict(document, options = {}) {
       add('VERDICT_MODEL_INVALID', 'model', 'model must be a plain object');
     } else {
       if (!MODEL_KINDS.includes(document.model.kind)) {
-        add('VERDICT_MODEL_KIND_INVALID', 'model.kind', 'model.kind must be scripted or real');
+          add('VERDICT_MODEL_KIND_INVALID', 'model.kind', 'model.kind must be none, scripted, or real');
       }
       if (document.model.name !== undefined && !isNonEmptyString(document.model.name)) {
         add('VERDICT_MODEL_NAME_INVALID', 'model.name', 'model.name must be a non-empty string when present');
