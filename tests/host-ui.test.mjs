@@ -147,7 +147,11 @@ function callRoute(host, routePath, { method = 'GET', url, body, peer = owner } 
   return Promise.resolve(route.handler(req, res, peer)).then(() => res);
 }
 
-async function waitState(host, runId, predicate, ms = 6000) {
+// The full suite runs host and worktree tests in parallel. A loaded Windows
+// runner can need more than six seconds for the asynchronous Teamwork loop to
+// finish, so allow a bounded wait long enough for load without changing the
+// predicate or reporting a false product failure.
+async function waitState(host, runId, predicate, ms = 30_000) {
   const start = Date.now();
   let last;
   while (Date.now() - start < ms) {

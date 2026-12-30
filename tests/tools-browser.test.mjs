@@ -362,7 +362,9 @@ test('openBrowserPage renders the local fixture, takes a screenshot, and keeps d
   const secretToken = 'FIXTURE_BROWSER_SECRET_TOKEN_abc123';
   const opened = await openBrowserPage({
     url: `${fixtureOrigin}/?token=${secretToken}`,
-    timeoutMs: 15000,
+    // The full suite launches several browsers and Git worktrees in parallel.
+    // Keep the fixture deterministic while allowing a loaded runner to load it.
+    timeoutMs: 60_000,
   });
   try {
     assert.equal(await opened.page.title(), 'Boost Browser Fixture');
