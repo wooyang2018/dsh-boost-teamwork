@@ -6,7 +6,10 @@
   "license": "MIT",
   "scripts": {
     "check": "node tools/check-docs.mjs && node --test tests/*.test.mjs",
-    "pack:verify": "node tools/pack/verify-pack.mjs"
+    "check:compat": "node tools/checks/check-dsh-compat.mjs",
+    "pack:verify": "node tools/pack/verify-pack.mjs",
+    "acceptance": "node tools/acceptance/run.mjs",
+    "release:preflight": "node tools/release/preflight.mjs"
   },
   "author": "wooyang2018",
   "repository": {

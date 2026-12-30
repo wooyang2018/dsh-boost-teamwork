@@ -585,9 +585,13 @@ test('sandbox: fake host lifecycle redacts secrets, composes proxy/seed, and cle
     assert.ok(await waitForFile(pidFile));
     const pids = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
     assert.equal(pids.dshHome, sandbox.home);
-    for (const expected of ['--profile', 'verify', '--host', '127.0.0.1', '--port', '0', '--no-open']) {
+    for (const expected of ['--profile', 'verify', '--host', '127.0.0.1', '--no-open']) {
       assert.ok(pids.args.includes(expected), `fake host args should include ${expected}`);
     }
+    const portIndex = pids.args.indexOf('--port');
+    assert.ok(portIndex >= 0, 'fake host args should include a selected loopback port');
+    const selectedPort = Number(pids.args[portIndex + 1]);
+    assert.ok(selectedPort >= 30000 && selectedPort < 45000, 'fake host should receive a browser-safe port');
     const patchIndex = pids.args.indexOf('--patch');
     assert.ok(patchIndex >= 0 && pids.args[patchIndex + 1] === patchFile, 'extra --patch file should reach the host launcher');
     assert.ok(isAlive(pids.cli), 'fake host CLI process should be alive before stop');

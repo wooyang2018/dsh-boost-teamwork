@@ -2,10 +2,20 @@
 
 These scripts support local, isolated UI checks. They are not shipped with the plugin.
 
+- `sandbox.mjs` creates a disposable `DSH_HOME`, profile and workspace under `.tmp/verify-sandbox/`, installs a caller-supplied packed plugin through the public DSH CLI, starts loopback `dsh web` on a browser-safe port, and stops only processes it owns. It refuses the primary home and its ancestors/descendants. The live token URL is available only to the in-process caller; descriptors and logs keep a redacted URL.
 - `seed-run.mjs` writes a deterministic human-gate Boost run into an isolated `DSH_HOME`. It is for SSE, locale, source-session, and refresh-discovery checks only; never use it as evidence for a real-model card or completed run.
 - `fault-proxy.mjs` forwards a loopback DSH Web server and injects faults into `/api/boost-teamwork/events` or `/api/boost-teamwork/*` based on the contents of a mode file (`pass`, `cut-sse`, or `down`). Its JSONL log contains only relative time, method, pathname, status, and fault metadata; it never records query strings, headers, cookies, or bodies.
 
 Run them with the same isolated home used for the test profile. Stop the DSH server before seeding, then restart it so the Host recovers the seeded run. Keep every generated state directory and log under `.tmp/`.
+
+For a standalone isolated host:
+
+```powershell
+$env:DSH_CLI = '<DSH CLI path>'
+node .\tools\verify\sandbox.mjs --tarball <verified-plugin.tgz>
+```
+
+The command prints redacted startup details and waits for `stop` on stdin or a termination signal. `--fault-proxy` starts the existing proxy on a loopback port and exposes its mode file; `--session` plus `--seed-kind boost-human-gate` invokes the existing seed helper before the host starts. Programmatic callers can use `createSandbox()` and pass extra `--patch` files or host-only environment values to `start()` for a loopback test provider. Those values stay in memory and are never serialized into the sandbox descriptor. A browser is opened by the caller (for example the acceptance runner), not by the sandbox itself.
 
 ## Copyable commands
 

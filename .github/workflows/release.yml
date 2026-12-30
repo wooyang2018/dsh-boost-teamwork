@@ -3,40 +3,410 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag (vX.Y.Z or vX.Y.Z-prerelease)'
+        required: true
+        type: string
+      dist_tag:
+        description: 'npm dist-tag (latest for stable; explicit non-latest for prerelease)'
+        required: true
+        type: string
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
 
 jobs:
-  release:
+  build:
+    name: Build and verify release
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      # Inputs are placed in environment variables, validated by
+      # tools/release/semver.mjs, and never interpolated directly into shell.
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+      # Tag pushes target latest; prerelease tags must be dispatched with an
+      # explicit non-latest dist-tag so the preflight contract can pass.
+      RELEASE_DIST_TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dist_tag || 'latest' }}
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+      dist_tag: ${{ steps.release.outputs.dist_tag }}
+      tarball_name: ${{ steps.release.outputs.tarball_name }}
+      tarball_sha256: ${{ steps.release.outputs.tarball_sha256 }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Check out release tag
+        uses: actions/checkout@v4
         with:
-          node-version: 22
-      - name: Check tag matches package version
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
+          persist-credentials: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.11.2
+          run_install: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - name: Install dependencies
+        shell: bash
         run: |
-          VERSION="$(node -p "require('./package.json').version")"
-          if [ "v$VERSION" != "${GITHUB_REF_NAME}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version v$VERSION"
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+      - name: Validate release tag and dist-tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module - <<'NODE'
+          import { parseReleaseTag, resolveDistTag } from './tools/release/semver.mjs';
+          const tag = process.env.RELEASE_TAG;
+          const distTag = process.env.RELEASE_DIST_TAG;
+          const parsed = parseReleaseTag(tag);
+          if (parsed === null) {
+            console.error('::error::release tag must be vX.Y.Z or vX.Y.Z-prerelease');
+            process.exit(1);
+          }
+          const resolved = resolveDistTag({ version: parsed.version, distTag });
+          if (!resolved.ok || resolved.distTag !== distTag) {
+            for (const failure of resolved.failures ?? []) console.error(`::error::${failure.message}`);
+            if ((resolved.failures ?? []).length === 0) console.error('::error::dist-tag does not match the resolved value');
+            process.exit(1);
+          }
+          console.log(`Validated tag ${tag} with dist-tag ${distTag}`);
+          NODE
+      - name: Run release preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tools/release/preflight.mjs --tag "$RELEASE_TAG" --dist-tag "$RELEASE_DIST_TAG" --json > "$RUNNER_TEMP/preflight.json"
+      - name: Retain verified preflight tarball
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module - <<'NODE' >> "$GITHUB_OUTPUT"
+          import { createHash } from 'node:crypto';
+          import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+          import { join } from 'node:path';
+          const result = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, 'preflight.json'), 'utf8'));
+          if (result.ok !== true || result.exitCode !== 0) throw new Error('preflight result is not successful');
+          const tag = process.env.RELEASE_TAG;
+          const distTag = process.env.RELEASE_DIST_TAG;
+          if (result.release?.tag !== tag || result.release?.distTag !== distTag) throw new Error('preflight result does not match the validated tag/dist-tag');
+          if (typeof result.release?.version !== 'string' || typeof result.tarball?.path !== 'string') throw new Error('preflight result is missing version or tarball path');
+          const bytes = readFileSync(result.tarball.path);
+          const sha256 = createHash('sha256').update(bytes).digest('hex');
+          if (result.tarball.sha256 !== sha256) throw new Error('preflight tarball digest does not match the preflight result');
+          const name = `dsh-boost-teamwork-${result.release.version}.tgz`;
+          const outDir = join(process.env.RUNNER_TEMP, 'release');
+          mkdirSync(outDir, { recursive: true });
+          copyFileSync(result.tarball.path, join(outDir, name));
+          console.log(`tag=${tag}`);
+          console.log(`version=${result.release.version}`);
+          console.log(`dist_tag=${distTag}`);
+          console.log(`tarball_name=${name}`);
+          console.log(`tarball_sha256=${sha256}`);
+          NODE
+      - name: Upload verified release tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-tarball
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish approved release
+    needs: build
+    runs-on: ubuntu-latest
+    # Repository environment approval is required before any external write.
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.build.outputs.version }}
+      RELEASE_DIST_TAG: ${{ needs.build.outputs.dist_tag }}
+      TARBALL_NAME: ${{ needs.build.outputs.tarball_name }}
+      TARBALL_SHA256: ${{ needs.build.outputs.tarball_sha256 }}
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.tag }}
+          persist-credentials: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.11.2
+          run_install: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - name: Install npm with trusted publishing support
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Trusted publishing needs npm >= 11.5.1. Install it only in this publish job.
+          npm install --global npm@11.5.1
+          npm --version
+      - name: Install dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+      - name: Validate release inputs and artifact identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module - <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import { parseReleaseTag, resolveDistTag } from './tools/release/semver.mjs';
+          const tag = process.env.RELEASE_TAG;
+          const version = process.env.RELEASE_VERSION;
+          const distTag = process.env.RELEASE_DIST_TAG;
+          const parsed = parseReleaseTag(tag);
+          if (parsed === null || parsed.version !== version) throw new Error('release tag and version do not agree');
+          const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
+          if (manifest.version !== version) throw new Error('checked-out package.json version does not match the build output');
+          const resolved = resolveDistTag({ version, distTag });
+          if (!resolved.ok || resolved.distTag !== distTag) throw new Error(`dist-tag is not valid for version ${version}`);
+          if (process.env.TARBALL_NAME !== `dsh-boost-teamwork-${version}.tgz`) throw new Error('artifact name does not match the validated version');
+          if (!/^[0-9a-f]{64}$/.test(process.env.TARBALL_SHA256)) throw new Error('artifact sha256 is missing or malformed');
+          console.log(`Validated ${tag}, ${version}, dist-tag ${distTag}`);
+          NODE
+      - name: Download verified release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-tarball
+          path: ${{ runner.temp }}/downloaded-release
+      - name: Verify downloaded preflight tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          matches="$(find "$RUNNER_TEMP/downloaded-release" -type f -name "$TARBALL_NAME" -print)"
+          if [ -z "$matches" ] || [ "$(printf '%s\n' "$matches" | grep -c .)" -ne 1 ]; then
+            echo "::error::Expected exactly one downloaded preflight tarball named $TARBALL_NAME; refusing to continue"
             exit 1
           fi
-      - name: Check documentation links
-        run: node tools/check-docs.mjs
-      - name: Run tests
-        run: node --test tests/*.test.mjs
-      - name: Pack release tarballs
+          mkdir -p "$RUNNER_TEMP/selected-preflight"
+          cp "$matches" "$RUNNER_TEMP/selected-preflight/$TARBALL_NAME"
+          TARBALL_PATH="$RUNNER_TEMP/selected-preflight/$TARBALL_NAME"
+          ACTUAL_SHA256="$(sha256sum "$TARBALL_PATH" | cut -d' ' -f1)"
+          if [ "$ACTUAL_SHA256" != "$TARBALL_SHA256" ]; then
+            echo "::error::Downloaded preflight tarball digest does not match the build output; refusing to continue"
+            exit 1
+          fi
+      - name: Re-check exact registry version before writing
+        id: registry
+        shell: bash
         run: |
-          VERSION="$(node -p "require('./package.json').version")"
-          mkdir -p release
-          npm pack --pack-destination release
-          cp "release/dsh-boost-teamwork-${VERSION}.tgz" release/dsh-boost-teamwork.tgz
-          ls -l release
-      - name: Create GitHub Release
+          set -euo pipefail
+          set +e
+          node tools/release/check-registry.mjs --version "$RELEASE_VERSION" --json > "$RUNNER_TEMP/registry.json"
+          status=$?
+          set -e
+          case "$status" in
+            0) ;;
+            1) echo "::error::Registry reports this version with an unreadable tarball; refusing to publish or resume"; exit 1 ;;
+            2) echo "::error::check-registry invocation failed; refusing to publish"; exit 1 ;;
+            3) echo "::error::Registry state is unknown; refusing to publish"; exit 1 ;;
+            *) echo "::error::Unexpected check-registry exit code $status; refusing to publish"; exit 1 ;;
+          esac
+          node --input-type=module - <<'NODE' >> "$GITHUB_OUTPUT"
+          import { readFileSync } from 'node:fs';
+          import { join } from 'node:path';
+          const result = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, 'registry.json'), 'utf8'));
+          const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
+          if (result.package !== manifest.name || result.version !== process.env.RELEASE_VERSION) throw new Error('registry result does not match this package/version');
+          if (result.state === 'absent') {
+            if (result.presence !== 'absent' || result.ok !== true || result.exitCode !== 0) throw new Error('inconsistent absent registry result');
+          } else if (result.state === 'present') {
+            if (result.presence !== 'present' || result.ok !== true || result.exitCode !== 0 || result.tarball?.state !== 'readable') throw new Error('inconsistent present registry result');
+          } else {
+            throw new Error(`refusing publish for registry state ${result.state}`);
+          }
+          console.log(`state=${result.state}`);
+          NODE
+      - name: Verify existing registry tarball and obtain registry bytes
+        id: existing
+        if: steps.registry.outputs.state == 'present'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # check-tarball packs the checked-out tag only as a local comparison
+          # input. Nothing it packs is published or uploaded; the GitHub Release
+          # asset is always the downloaded registry tarball.
+          node tools/release/check-tarball.mjs --version "$RELEASE_VERSION" --tag "$RELEASE_TAG" --json > "$RUNNER_TEMP/existing-tarball.json"
+          mkdir -p "$RUNNER_TEMP/registry-asset"
+          npm pack "dsh-boost-teamwork@${RELEASE_VERSION}" --pack-destination "$RUNNER_TEMP/registry-asset" --ignore-scripts
+          node --input-type=module - <<'NODE' >> "$GITHUB_OUTPUT"
+          import { createHash } from 'node:crypto';
+          import { existsSync, readFileSync } from 'node:fs';
+          import { join } from 'node:path';
+          const check = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, 'existing-tarball.json'), 'utf8'));
+          if (check.state !== 'match' || check.ok !== true || check.exitCode !== 0 || check.resumable !== true) {
+            throw new Error(`existing registry content is not resumable (state=${check.state}); refusing to publish or create a GitHub Release`);
+          }
+          if (check.tarball?.state !== 'available') throw new Error('registry tarball is not reported available');
+          const expected = check.tarball?.sha256 ?? check.remote?.tarballSha256;
+          const registryPath = join(process.env.RUNNER_TEMP, 'registry-asset', `dsh-boost-teamwork-${process.env.RELEASE_VERSION}.tgz`);
+          if (!existsSync(registryPath)) throw new Error('npm pack did not produce the registry tarball');
+          const actual = createHash('sha256').update(readFileSync(registryPath)).digest('hex');
+          if (typeof expected !== 'string' || actual !== expected) {
+            throw new Error('npm pack did not return the exact registry tarball verified by check-tarball; refusing to synthesize a GitHub asset');
+          }
+          console.log(`sha256=${actual}`);
+          NODE
+      - name: Publish preflight tarball to npm with trusted publishing
+        if: steps.registry.outputs.state == 'absent'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Trusted publishing (OIDC) requires a one-time npmjs.com trusted-publisher
+          # configuration for this repository, workflow file release.yml, and
+          # environment "release". No NPM_TOKEN, NODE_AUTH_TOKEN, or OTP is used.
+          TARBALL_PATH="$RUNNER_TEMP/selected-preflight/$TARBALL_NAME"
+          test -f "$TARBALL_PATH"
+          npm publish "$TARBALL_PATH" --tag "$RELEASE_DIST_TAG" --access public --provenance --ignore-scripts
+      - name: Poll until published tarball and content verify
+        if: steps.registry.outputs.state == 'absent'
+        shell: bash
+        run: |
+          set -euo pipefail
+          verified=0
+          for attempt in $(seq 1 12); do
+            set +e
+            node tools/release/check-tarball.mjs --version "$RELEASE_VERSION" --tag "$RELEASE_TAG" --json > "$RUNNER_TEMP/postpublish.json"
+            status=$?
+            set -e
+            state="$(node -e "const fs = require('node:fs'); try { console.log(JSON.parse(fs.readFileSync(process.argv[1], 'utf8')).state ?? 'none'); } catch { console.log('none'); }" "$RUNNER_TEMP/postpublish.json")"
+            echo "post-publish verification attempt ${attempt}: exit=${status} state=${state}"
+            if [ "$status" -eq 0 ] && [ "$state" = "match" ]; then
+              verified=1
+              break
+            fi
+            case "$state" in
+              absent|unknown|unreadable) ;;
+              *) echo "::error::Post-publish verification reported state '${state}'; refusing to retry a knowing mismatch"; exit 1 ;;
+            esac
+            sleep 5
+          done
+          if [ "$verified" -ne 1 ]; then
+            echo "::error::Post-publish verification did not reach match within 12 attempts"
+            exit 1
+          fi
+      - name: Stage exact selected tarball for GitHub Release
+        id: release_asset
+        shell: bash
+        env:
+          REGISTRY_STATE: ${{ steps.registry.outputs.state }}
+          REGISTRY_ASSET_SHA256: ${{ steps.existing.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          if [ "$REGISTRY_STATE" = "present" ]; then
+            source="$RUNNER_TEMP/registry-asset/$TARBALL_NAME"
+            expected="$REGISTRY_ASSET_SHA256"
+          elif [ "$REGISTRY_STATE" = "absent" ]; then
+            source="$RUNNER_TEMP/selected-preflight/$TARBALL_NAME"
+            expected="$TARBALL_SHA256"
+          else
+            echo "::error::Unexpected registry state '$REGISTRY_STATE'; refusing to stage GitHub Release assets"
+            exit 1
+          fi
+          test -f "$source"
+          actual="$(sha256sum "$source" | cut -d' ' -f1)"
+          if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+            echo "::error::Selected tarball digest mismatch; refusing to stage GitHub Release assets"
+            exit 1
+          fi
+          rm -rf "$RUNNER_TEMP/release-assets"
+          mkdir -p "$RUNNER_TEMP/release-assets"
+          cp "$source" "$RUNNER_TEMP/release-assets/$TARBALL_NAME"
+          cp "$source" "$RUNNER_TEMP/release-assets/dsh-boost-teamwork.tgz"
+          if [ "$(sha256sum "$RUNNER_TEMP/release-assets/$TARBALL_NAME" | cut -d' ' -f1)" != "$actual" ] || [ "$(sha256sum "$RUNNER_TEMP/release-assets/dsh-boost-teamwork.tgz" | cut -d' ' -f1)" != "$actual" ]; then
+            echo "::error::Staged GitHub Release assets do not match the selected tarball"
+            exit 1
+          fi
+          echo "sha256=$actual" >> "$GITHUB_OUTPUT"
+      - name: Inspect existing GitHub Release for this tag
+        id: gh_release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SELECTED_SHA256: ${{ steps.release_asset.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          set +e
+          view_output="$(gh release view "$RELEASE_TAG" --json assets 2>&1)"
+          view_status=$?
+          set -e
+          if [ "$view_status" -ne 0 ]; then
+            if printf '%s' "$view_output" | grep -qi 'release not found'; then
+              echo "No existing GitHub Release for $RELEASE_TAG; it will be created"
+              echo "already_published=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::Unable to determine whether GitHub Release $RELEASE_TAG exists; operator action required"
+            printf '%s\n' "$view_output" | head -n 5
+            exit 1
+          fi
+          dest="$RUNNER_TEMP/existing-release-assets"
+          rm -rf "$dest"
+          mkdir -p "$dest"
+          set +e
+          gh release download "$RELEASE_TAG" --pattern "dsh-boost-teamwork*" --dir "$dest"
+          download_status=$?
+          set -e
+          if [ "$download_status" -eq 0 ] && [ "$(sha256sum "$dest/dsh-boost-teamwork-${RELEASE_VERSION}.tgz" 2>/dev/null | cut -d' ' -f1)" = "$SELECTED_SHA256" ] && [ "$(sha256sum "$dest/dsh-boost-teamwork.tgz" 2>/dev/null | cut -d' ' -f1)" = "$SELECTED_SHA256" ]; then
+            echo "Existing GitHub Release $RELEASE_TAG already contains the exact selected tarball; skipping creation"
+            echo "already_published=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::error::GitHub Release $RELEASE_TAG already exists but its assets do not match the selected tarball. Do not overwrite blindly; inspect the release and remove or repair it manually, then re-run."
+          exit 1
+      - name: Create GitHub Release with exact selected tarball
+        if: steps.gh_release.outputs.already_published != 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ needs.build.outputs.tag }}
           generate_release_notes: true
+          prerelease: ${{ contains(needs.build.outputs.version, '-') }}
           files: |
-            release/dsh-boost-teamwork-*.tgz
-            release/dsh-boost-teamwork.tgz
+            ${{ runner.temp }}/release-assets/dsh-boost-teamwork-${{ needs.build.outputs.version }}.tgz
+            ${{ runner.temp }}/release-assets/dsh-boost-teamwork.tgz
+      - name: Verify GitHub Release assets
+        if: steps.gh_release.outputs.already_published != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SELECTED_SHA256: ${{ steps.release_asset.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            dest="$RUNNER_TEMP/verify-release-assets"
+            rm -rf "$dest"
+            mkdir -p "$dest"
+            if gh release download "$RELEASE_TAG" --pattern "dsh-boost-teamwork*" --dir "$dest"; then
+              if [ "$(sha256sum "$dest/dsh-boost-teamwork-${RELEASE_VERSION}.tgz" 2>/dev/null | cut -d' ' -f1)" = "$SELECTED_SHA256" ] && [ "$(sha256sum "$dest/dsh-boost-teamwork.tgz" 2>/dev/null | cut -d' ' -f1)" = "$SELECTED_SHA256" ]; then
+                echo "GitHub Release assets verified"
+                exit 0
+              fi
+            fi
+            sleep 3
+          done
+          echo "::error::GitHub Release assets do not match the selected tarball"
+          exit 1
