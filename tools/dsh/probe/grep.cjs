@@ -1,4 +1,4 @@
-// Usage: asar.ps1 -Script tools\probe\grep.cjs -ScriptArgs <asarPath> <regex> [maxMatches] [contextLines]
+// Usage: asar-node.ps1 -Script tools\dsh\probe\grep.cjs -ScriptArgs <asarPath> <regex> [maxMatches] [contextLines]
 // Prints matching lines (with optional N following lines) of one file inside app.asar.
 const fs = require('node:fs');
 const [file, pattern, maxArg, ctxArg] = process.argv.slice(2);

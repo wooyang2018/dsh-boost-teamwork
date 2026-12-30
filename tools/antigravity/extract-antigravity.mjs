@@ -1,6 +1,6 @@
 // Read-only extractor for the locally installed Google Antigravity language server.
 // It finds built-in prompt markers and role identifiers; it never modifies the install.
-// Usage: node tools/extract-antigravity.mjs [--out <file>] [--raw]
+// Usage: node tools/antigravity/extract-antigravity.mjs [--out <file>] [--raw]
 // The raw extracted text is proprietary Google material: keep it local, never commit it.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(__dirname, '..');
+const repoRoot = path.resolve(__dirname, '..', '..');
 const defaultBinary = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Antigravity', 'resources', 'bin', 'language_server.exe');
 const args = process.argv.slice(2);
 const binary = args.find((a) => !a.startsWith('--')) || process.env.ANTIGRAVITY_LS || defaultBinary;

@@ -1,4 +1,4 @@
-# Boost + Teamwork browser verification helpers
+# Boost + Teamwork UI verification helpers
 
 These scripts support local, isolated UI checks. They are not shipped with the plugin.
 
@@ -6,3 +6,22 @@ These scripts support local, isolated UI checks. They are not shipped with the p
 - `fault-proxy.mjs` forwards a loopback DSH Web server and injects faults into `/api/boost-teamwork/events` or `/api/boost-teamwork/*` based on the contents of a mode file (`pass`, `cut-sse`, or `down`). Its JSONL log contains only relative time, method, pathname, status, and fault metadata; it never records query strings, headers, cookies, or bodies.
 
 Run them with the same isolated home used for the test profile. Stop the DSH server before seeding, then restart it so the Host recovers the seeded run. Keep every generated state directory and log under `.tmp/`.
+
+## Copyable commands
+
+From the repo root, with an isolated home such as `.tmp\probe-home` (never your daily `~/.dsh`):
+
+```powershell
+# 1) Seed a deterministic Boost human-gate run while the isolated DSH server is stopped.
+node .\tools\verify\seed-run.mjs --home .\.tmp\probe-home --session <sessionId>
+
+# 2) Start the DSH server on the isolated home, then put a fault mode file in place.
+#    Modes: pass | cut-sse | down
+Set-Content -LiteralPath .\.tmp\bt-verify\proxy.mode -Value 'cut-sse' -NoNewline
+
+# 3) Run the loopback proxy in front of the DSH Web server.
+node .\tools\verify\fault-proxy.mjs --target http://127.0.0.1:<dshPort> --port 14100 `
+  --mode-file .\.tmp\bt-verify\proxy.mode --log .\.tmp\bt-verify\proxy.jsonl
+```
+
+Open the proxy URL when testing UI faults, switch the mode file between scenarios, and inspect `.tmp\bt-verify\proxy.jsonl` for the fault timeline. The proxy log intentionally has no query string, headers, cookies, or bodies.
