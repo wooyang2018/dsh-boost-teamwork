@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import net from 'node:net';
 import { parseArgs, stringArg } from '../lib/args.mjs';
 import { isMain } from '../lib/entry.mjs';
 import { repoRoot, tmpRoot } from '../lib/paths.mjs';
@@ -209,6 +210,34 @@ function createUniqueRunDir(root) {
     }
   }
   throw new Error(`Could not create a unique sandbox run directory under ${root}`);
+}
+
+function selectSafeLoopbackPort() {
+  return new Promise((resolve, reject) => {
+    let attempts = 0;
+    const probe = () => {
+      const server = net.createServer();
+      server.unref();
+      server.once('error', () => {
+        if (attempts < 20) {
+          attempts += 1;
+          probe();
+          return;
+        }
+        reject(new Error('Could not find a free browser-safe loopback port for DSH.'));
+      });
+      server.listen(30000 + crypto.randomInt(0, 15000), '127.0.0.1', () => {
+        const address = server.address();
+        if (address === null || typeof address === 'string') {
+          server.close(() => reject(new Error('Could not resolve the DSH loopback port.')));
+          return;
+        }
+        const { port } = address;
+        server.close(() => resolve(port));
+      });
+    };
+    probe();
+  });
 }
 
 function normalizeExtraEnv(env) {
@@ -608,9 +637,9 @@ export class DshSandbox {
     }
   }
 
-  _hostCommandArgs() {
+  _hostCommandArgs(port = '0') {
     const patchArgs = this._patches.flatMap((file) => ['--patch', file]);
-    const common = [...patchArgs, '--host', '127.0.0.1', '--port', '0', '--no-open', ...this._hostArgs];
+    const common = [...patchArgs, '--host', '127.0.0.1', '--port', String(port), '--no-open', ...this._hostArgs];
     return this.profile === 'web' ? ['web', ...common] : ['--profile', this.profile, ...common];
   }
 
@@ -624,7 +653,8 @@ export class DshSandbox {
     this.#liveUrl = null;
     this.safeUrl = null;
     this._hostExit = null;
-    const invocation = buildDshInvocation(this.cliPath, this._hostCommandArgs(), { platform: process.platform, env: process.env });
+    const hostPort = await selectSafeLoopbackPort();
+    const invocation = buildDshInvocation(this.cliPath, this._hostCommandArgs(hostPort), { platform: process.platform, env: process.env });
     let child;
     try {
       child = this._spawn(invocation, { cwd: this.workspace, env: this._childEnv(this._env) });

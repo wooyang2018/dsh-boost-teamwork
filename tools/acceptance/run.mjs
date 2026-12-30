@@ -996,7 +996,7 @@ export async function runAcceptance(options = {}) {
 
       try {
         if (outcome.kind === 'error') {
-          if (outcome.error instanceof EnvironmentError) {
+          if (outcome.error instanceof EnvironmentError || outcome.error?.code === 'environment-invalid') {
             environmentInvalid = true;
             const info = describeError(outcome.error, knownSecrets(), true);
             const citation = runnerRecord('environment-error', { phase: 'scenario', ...info });
