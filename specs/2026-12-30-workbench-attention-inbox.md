@@ -1,7 +1,7 @@
 # Boost + Teamwork 工作台收敛规格（A 切片）
 
 - 日期：2026-12-30
-- 状态：设计已批准，待实现
+- 状态：已实现（2026-12-31）；验证见 docs/verification/workbench-ui.md
 - 范围：插件内 UI 收敛（A）；DSH 通用 attention inbox（B）另立规格
 - 对应讨论：图标改用 C「双路汇合」；先做插件内收敛，再推进 DSH 通用 inbox
 

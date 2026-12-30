@@ -7,14 +7,14 @@ Boost + Teamwork is a [DeepSeek Harness](https://github.com/deepseek-ai/deepseek
 - `/boost <task>` — a high-intensity iterative reasoning pipeline (implementation and investigation routes).
 - `/teamwork <goal>` — a long-horizon agent team: scope interview (or `[skip-interview]`), a reviewable spec draft approved by you in a conversation card, milestone execution in an isolated Git worktree, independent gates per milestone, final-tree gates, and an optional zero-trust Victory Auditor before completion. You decide whether to merge or clean up the worktree.
 
-The plugin is conversation-first: runs, waiting decisions, progress, and gate evidence appear in a run bar above the composer, native DSH Action Cards, and the **Boost + Teamwork** sidebar panel. User-only decisions never become model tools.
+The plugin is conversation-first: a compact run pointer above the composer, native DSH Action Cards, and the **Boost + Teamwork** sidebar workbench surface waiting decisions, progress, and gate evidence. User-only decisions never become model tools.
 
 ## Quick start
 
 1. Install the plugin (see [Install](#install)).
 2. Open a conversation in a Git workspace and run `/boost Fix the failing tests` or `/teamwork Add a small feature together with its tests`.
 3. For `/teamwork`, answer the interview or approve the spec draft on the native Action Card.
-4. Follow progress in the run bar above the composer or the **Boost + Teamwork** sidebar panel. After a Teamwork run completes, use the panel/card actions to merge or clean up the worktree.
+4. Follow the run pointer above the composer or open the **Boost + Teamwork** sidebar workbench. After a Teamwork run completes, use the actions in its run detail or Action Card to merge or clean up the worktree.
 
 ![Teamwork approval Action Card and run bar](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/action-card-before.png)
 
@@ -49,11 +49,11 @@ dsh plugin --profile <profile> add "$env:USERPROFILE\.dsh\boost-teamwork-dist\ds
 
 ### Conversation-first UI
 
-- **Run bar** above the composer: only unfinished runs of the current conversation; waiting states are pinned with progress, reasons, and available actions.
-- **Decision cards** (native DSH Action Cards): Teamwork draft approval, worker-failure retry, milestone retry/abort after repair exhaustion, and Boost human gates. Cards are produced by the lead's reply; buttons reflect current Host run state, and **only your click in the card or panel takes effect**.
-- **Run panel** in the sidebar (**Boost + Teamwork**): Waiting for me / In progress / Finished groups; details include phase timeline, milestones, per-gate roles/verdicts/findings/evidence, budgets, worktree, and spec draft. You can open the source session from a run.
-- Authenticated `GET /api/boost-teamwork/state` and SSE `GET /api/boost-teamwork/events` keep the UI current; run-bar/panel buttons use `POST /api/boost-teamwork/actions`, the same Host user-action path as decision cards. After approval, the Host AutoRunner advances runs serially and the lead gives a short update at key milestones — no periodic chatter.
-- **Worktree delivery** (Teamwork): after `completed`, the panel/Action Card offers `mergeWorktree` (merge into the baseline branch captured at creation) and `cleanupWorktree` (remove the worktree and safely delete the merged branch). Both are explicit user actions; conflicts abort without leaving a half-merged state; the plugin never pushes; cleanup only uses `git branch -d` and refuses unmerged or dirty worktrees.
+- **Run pointer** above the composer: at most one row for the current conversation. It shows the newest run that needs you (including a completed run awaiting merge/cleanup) and a count of the other waiting items; otherwise it shows one quiet running pointer. It has only **View** and no decision buttons, timeline, or expander.
+- **Decision cards** (native DSH Action Cards): Teamwork draft approval, worker-failure retry, milestone retry/abort after repair exhaustion, and Boost human gates. Cards are produced by the lead's reply; buttons reflect current Host run state, and **only your click in the card or run detail takes effect**.
+- **Run workbench** in the sidebar (**Boost + Teamwork**): a monochrome double-path merge glyph and strict, mutually exclusive **Needs you / Running / Finished** groups. Rows are passive entries; the detail contains the actions, phase timeline, milestones, per-gate roles/verdicts/findings/evidence, budgets, worktree, and spec draft. You can open the source session from a run.
+- Authenticated `GET /api/boost-teamwork/state` and SSE `GET /api/boost-teamwork/events` keep the UI current; actions in run details and decision cards use `POST /api/boost-teamwork/actions`, the same Host user-action path. After approval, the Host AutoRunner advances runs serially and the lead gives a short update at key milestones — no periodic chatter.
+- **Worktree delivery** (Teamwork): after `completed`, the run detail/Action Card offers `mergeWorktree` (merge into the baseline branch captured at creation) and `cleanupWorktree` (remove the worktree and safely delete the merged branch). Both are explicit user actions; conflicts abort without leaving a half-merged state; the plugin never pushes; cleanup only uses `git branch -d` and refuses unmerged or dirty worktrees.
 
 ### Model tools
 

@@ -7,14 +7,14 @@ Boost + Teamwork 是一个 [DeepSeek Harness](https://github.com/deepseek-ai/dee
 - `/boost <任务>`：深度推理流水线（实现 → 对抗式改进 → 独立复核；实现与调查两种管路）。
 - `/teamwork <目标>`：范围访谈（或 `[skip-interview]`）→ 可审阅的规格草案（由你在对话卡片上批准）→ 独立 Git worktree 内的里程碑执行 → 每个里程碑的独立门禁 → 最终树全量门禁 →（`benchmark`/`demo` 或 `[victory=on]`）零信任 Victory Auditor 终审 → 完成 → 你决定是否合并/清理 worktree。
 
-插件坚持对话优先：运行状态、等待你的决策、进度与门禁证据显示在输入框上方的运行条、DSH 原生 Action Card 与侧栏 **Boost + Teamwork** 面板中。批准、继续/接受/终止、重试、合并、清理等用户专属动作不会暴露给模型。
+插件坚持对话优先：通过输入框上方的精简运行指针、DSH 原生 Action Card 与侧栏 **Boost + Teamwork** 运行工作台呈现等待你的决策、进度与门禁证据。批准、继续/接受/终止、重试、合并、清理等用户专属动作不会暴露给模型。
 
 ## 快速开始
 
 1. 安装插件（见[安装](#安装)）。
 2. 在 Git 工作区的对话中运行 `/boost 修复失败的测试` 或 `/teamwork 添加一个小功能并补齐测试`。
 3. `/teamwork` 会先访谈你，或让你在原生 Action Card 上批准规格草案。
-4. 通过输入框上方的运行条或侧栏 **Boost + Teamwork** 面板查看进度；Teamwork 完成后用面板/卡片上的动作合并或清理 worktree。
+4. 通过输入框上方的运行指针查看当前讨论，或打开侧栏 **Boost + Teamwork** 运行工作台；Teamwork 完成后用运行详情/卡片上的动作合并或清理 worktree。
 
 ![Teamwork 批准卡片与运行条](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/action-card-before.png)
 
@@ -49,11 +49,11 @@ dsh plugin --profile <profile> add "$env:USERPROFILE\.dsh\boost-teamwork-dist\ds
 
 ### 交互（对话优先）
 
-- **运行条**（输入框上方）：只显示当前对话未结束的运行，等待你处理的状态置顶，带进度、原因与可用动作。
-- **决策卡**（DSH 原生 Action Card）：Teamwork 草案批准、worker 失败重试、返工耗尽后的里程碑重试/终止，以及 Boost 人工门。卡片由 lead 的回答产生，按钮按 Host 当前运行状态渲染，**只有你在卡片或面板上点击才会生效**。
-- **运行面板**（侧栏「Boost + Teamwork」）：等待我处理 / 进行中 / 已结束分组；详情包含阶段时间线、里程碑、每轮门禁的角色/裁决/findings/evidence、预算、worktree 与规格草案，并可打开来源会话。
-- 状态通过认证的 `GET /api/boost-teamwork/state` 与 SSE `GET /api/boost-teamwork/events` 实时更新；运行条/面板按钮走 `POST /api/boost-teamwork/actions`，与决策卡共用同一个 Host 用户动作方法。批准后 Host 的 AutoRunner 串行自动推进，lead 在关键节点（计划就绪、里程碑通过、进入返工、终审结束、人工门）给出一句简短说明，不做周期播报。
-- **完成后交付**（Teamwork）：run 达到 `completed` 后，面板/Action Card 提供 `mergeWorktree`（合并到创建时的基线分支）与 `cleanupWorktree`（合并后移除 worktree 并安全删除已合并分支）。两者都是显式用户动作；冲突自动中止、不残留半合并状态；插件从不 push；清理只用 `git branch -d`，未合并或脏工作树拒绝清理。
+- **运行指针**（输入框上方）：当前对话最多一行。有待你处理的事项时显示最新一项（包括已完成但等待合并/清理的运行）及其余待处理数量；否则最多显示一条运行中进度。只有「查看」入口，不提供决策按钮、时间线或展开控件。
+- **决策卡**（DSH 原生 Action Card）：Teamwork 草案批准、worker 失败重试、返工耗尽后的里程碑重试/终止，以及 Boost 人工门。卡片由 lead 的回答产生，按钮按 Host 当前运行状态渲染，**只有你在卡片或运行详情上点击才会生效**。
+- **运行工作台**（侧栏「Boost + Teamwork」）：单色双路汇合图标；严格互斥的「待我处理 / 进行中 / 已结束」分组。列表行是被动入口，详情包含动作、阶段时间线、里程碑、每轮门禁的角色/裁决/findings/evidence、预算、worktree 与规格草案，并可打开来源会话。
+- 状态通过认证的 `GET /api/boost-teamwork/state` 与 SSE `GET /api/boost-teamwork/events` 实时更新；运行详情与决策卡中的动作走 `POST /api/boost-teamwork/actions`，共用同一个 Host 用户动作方法。批准后 Host 的 AutoRunner 串行自动推进，lead 在关键节点（计划就绪、里程碑通过、进入返工、终审结束、人工门）给出一句简短说明，不做周期播报。
+- **完成后交付**（Teamwork）：run 达到 `completed` 后，运行详情/Action Card 提供 `mergeWorktree`（合并到创建时的基线分支）与 `cleanupWorktree`（合并后移除 worktree 并安全删除已合并分支）。两者都是显式用户动作；冲突自动中止、不残留半合并状态；插件从不 push；清理只用 `git branch -d`，未合并或脏工作树拒绝清理。
 
 ### 模型工具
 

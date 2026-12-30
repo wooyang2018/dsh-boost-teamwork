@@ -479,7 +479,6 @@ window.__ModuleLoader__.load({
           h('span', { style: S.barTitle, title: primary.title }, primary.title),
           h('span', { style: { ...S.barStatus, color: isAttention ? C.warning : C.sub }, title: status }, status),
           more > 0 ? h('span', { style: { ...S.meta, flex: '0 0 auto', fontSize: '11px' } }, t(isAttention ? 'bar.moreWaiting' : 'bar.moreRunning', { count: more })) : null,
-          h('span', { style: { flex: '1 1 auto' } }),
           canOpen ? h('button', { type: 'button', style: S.btn, onClick: openRun }, t('bar.open')) : null,
         ),
       );
@@ -513,7 +512,7 @@ window.__ModuleLoader__.load({
         ),
         h('span', { style: { display: 'flex', alignItems: 'center', gap: '6px', width: '100%', minWidth: 0 } },
           h('span', { style: S.badge }, t(`mode.${v.mode}`)),
-          h('span', { style: { fontSize: '12px', flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: info ? C.warning : C.sub }, title: status }, status),
+          h('span', { 'data-boost-teamwork': 'run-status', style: { fontSize: '12px', flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: info ? C.warning : C.sub }, title: status }, status),
           h('span', { style: { ...S.meta, flex: '0 0 auto' }, 'aria-hidden': 'true' }, '→'),
         ),
       );
@@ -530,7 +529,7 @@ window.__ModuleLoader__.load({
         [t('panel.updated'), fmtTime(v.updatedAt)],
         [t('panel.worktree'), v.mode === 'teamwork' ? (tw.worktree ? `${tw.worktree.branch} @ ${tw.worktree.path}` : t('panel.none')) : t('panel.none')],
       ];
-      return h('div', { 'data-boost-teamwork': 'run-detail' },
+      return h('div', { 'data-boost-teamwork': 'run-detail', 'data-run-id': v.id },
         h('div', { style: { ...S.row, marginBottom: '8px' } },
           h('button', { type: 'button', style: S.btn, onClick: onBack }, `← ${t('panel.back')}`),
           h('span', { style: S.badge }, t(`mode.${v.mode}`)),
@@ -637,7 +636,7 @@ window.__ModuleLoader__.load({
       };
       const renderSection = (key, items) => {
         if (items.length === 0) return null;
-        return h('div', { key },
+        return h('div', { key, 'data-boost-teamwork': 'panel-section', 'data-section': key },
           h('div', { style: S.section }, `${t(key)} · ${items.length}`),
           h('div', { style: S.list },
             items.map((v, index) => h(RunListItem, { key: v.id, v, t, onOpen: setSelectedId, first: index === 0 })),

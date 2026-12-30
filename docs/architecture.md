@@ -45,7 +45,7 @@
 
 要点：
 
-- **模型提议，宿主裁决**：模型只能调用已注册工具（其中 `bt_submit_report`、`bt_run_command` 仅活跃 Teamwork 编排派发可用）；用户专属动作（批准、继续、接受、终止、重试、合并/清理）不在模型工具中，只能由用户在 Action Card 或面板上触发，经 HTTP actions 进入 `RunRuntime.applyUserDecision`。
+- **模型提议，宿主裁决**：模型只能调用已注册工具（其中 `bt_submit_report`、`bt_run_command` 仅活跃 Teamwork 编排派发可用）；用户专属动作（批准、继续、接受、终止、重试、合并/清理）不在模型工具中，只能由用户在 Action Card 或运行详情中触发，经 HTTP actions 进入 `RunRuntime.applyUserDecision`。
 - **自动推进**：`RunRuntime` 在命令、用户动作、会话/agent 事件时 `kick()` 串行推进；`driveBoost` / `driveTeamwork` 每次推进一步（激活一个子代理、或唤醒 lead、或给人工门），直到终态或等待用户。
 - **日志是审计真源**：每个 run 在 `$DSH_HOME/boost-teamwork/runs/<id>/journal.jsonl` 追加哈希链事件并同步 `state.json`；重启时 `recoverAll()` 校验并重放；`buildRunView` 从状态与日志派生 UI 只读视图。
 
@@ -86,7 +86,7 @@ Teamwork 每次 run 一个分支与检出：`git worktree add -b teamwork/<id> <
 
 - 预算：Boost `maxImprovementRounds=1`（上限 `maxImprovementsCap=2`）、`maxActivations=12`（`activationBudgetStep=12`）；Teamwork **run 级** `maxRepairRounds=32`（`repairBudgetStep=32`，含里程碑返工与最终树返工）、`maxMilestonesPerRun=12`、`maxActivationsPerRun=400`（`activationBudgetStep=100`）、`successionAfterSpawns=32`、`maxContractRetries=2`。逐里程碑返工上限（`maxMilestoneRepairs`）已移除。
 - 触顶或失败进入 `awaiting_human`，`humanReason` 记录原因（`round0_failed`、`improve_failed`、`lead_rejected`、`improvement_budget_exhausted`、`worker_failed`、`repair_budget_exhausted`、`activation_budget_exhausted`、`*_contract_failed`、`orchestrator_stalled` 等）。触顶不再静默 `cancel`/abort：`continue` 会按步长确定性追加预算并重排相应里程碑/重跑门禁，`abort` 终止，`accept`（Boost/Teamwork 人工门）接受当前结果。
-- 草案批准与人工门动作只来自界面（Action Card 或面板按钮），模型不能调用。
+- 草案批准与人工门动作只来自界面（Action Card 或运行详情按钮），模型不能调用。
 
 ### 4.7 命名与唯一性是接口约束
 
@@ -94,7 +94,9 @@ DSH 要求子代理名为 1–32 个小写字母/数字/连字符、字母开头
 
 ### 4.8 UI 对话优先、动作只归用户
 
-宿主通过 `ctx.inject(['webServer'], …)` 注册认证路由：`GET /api/boost-teamwork/state`（按 sessionId/runId 过滤的只读快照）、`GET /api/boost-teamwork/events`（SSE 推送快照）、`POST /api/boost-teamwork/actions`（用户动作）。客户端在侧栏主面板和会话输入区运行条（`conversation.input.dock`）渲染状态与可执行动作，并把需要拍板的场景渲染为 DSH 原生 Action Card；动作按钮由 Host 按当前 run 状态生成，只有用户在界面上点击才生效。面板同时展示时间线、里程碑、每轮门禁的角色/裁决/findings/evidence、预算、worktree 与规格草案。
+宿主通过 `ctx.inject(['webServer'], …)` 注册认证路由：`GET /api/boost-teamwork/state`（按 sessionId/runId 过滤的只读快照）、`GET /api/boost-teamwork/events`（SSE 推送快照）、`POST /api/boost-teamwork/actions`（用户动作）。客户端在侧栏「Boost + Teamwork」运行工作台和会话输入区运行条（`conversation.input.dock`）渲染状态，并把需要拍板的场景渲染为 DSH 原生 Action Card。
+
+运行条只显示当前会话的一条上下文指针：有待处理事项时取最新一项并显示其余数量，否则最多显示一条运行中进度；它只提供「查看」入口，不承载决策动作、时间线或展开控件。侧栏列表按「待我处理 / 进行中 / 已结束」严格互斥分组，行是被动入口，点击后在运行详情中展示时间线、里程碑、每轮门禁的角色/裁决/findings/evidence、预算、worktree 与规格草案，并提供当前可用动作；Action Card 同时保留对话内决策。动作按钮由 Host 按当前 run 状态生成，只有用户在 Action Card 或运行详情中点击才生效。
 
 ## 5. 每一部分借鉴了哪些项目（已收敛）
 
@@ -158,9 +160,9 @@ DSH 要求子代理名为 1–32 个小写字母/数字/连字符、字母开头
 
 ## 8. 现状与边界
 
-- 测试：运行 `node --test tests/*.test.mjs`；覆盖内核、引擎恢复、Teamwork 合成 adapter 全流程（plan → worker → Gate 1 test writer + Gate 2 reviewer/challenger → final gate → finalize）、spec 阶段与 plan_revalidated、Victory Auditor 的通过/拒绝/修复回环、合约失败重试与升级、预算与人工门、final repair、命令账本与 `bt_run_command`、角色权限策略与守卫、结构化报告工具与解析、worktree 树指纹、真实 git 的合并/冲突/清理、RunRuntime 自动推进、UI 读模型、Action Card 与 zh/en 字典完整性。
+- 测试：运行 `pnpm check`（文档检查 + 全量测试）；覆盖内核、引擎恢复、Teamwork 合成 adapter 全流程（plan → worker → Gate 1 test writer + Gate 2 reviewer/challenger → final gate → finalize）、spec 阶段与 plan_revalidated、Victory Auditor 的通过/拒绝/修复回环、合约失败重试与升级、预算与人工门、final repair、命令账本与 `bt_run_command`、角色权限策略与守卫、结构化报告工具与解析、worktree 树指纹、真实 git 的合并/冲突/清理、RunRuntime 自动推进、UI 读模型、Action Card 与 zh/en 字典完整性。
 - 真实模型验证（DSH 0.4.0-rc.2，`deepseek-v4.1-flash`）：历史 Boost 闭环 `boost-129c30cd`；2026-12-30 隔离凭据复验中 Boost coder `boost-980c1be4` 与 Teamwork `teamwork-c60aaa5e` 均完整到 `completed`，Teamwork 真实草案 Action Card 在浏览器中点击批准并自动跑完里程碑与最终树门禁。期间修复了受限门禁角色的 `tools.restrict` 调用绑定错误。详见 [verification/real-model.md](verification/real-model.md)、[verification/ui-interaction.md](verification/ui-interaction.md) 与 [worktree-isolation.md](worktree-isolation.md)。
-- UI：对话优先交互（运行条、Action Card、侧栏面板、SSE）的当前实现见本文与 [usage.md](usage.md)，验证结果见 [verification/ui-interaction.md](verification/ui-interaction.md)。
+- UI：对话优先交互（运行指针、Action Card、侧栏运行工作台、SSE）的当前实现见本文与 [usage.md](usage.md)，2026-12-31 的工作台验证见 [verification/workbench-ui.md](verification/workbench-ui.md)；2026-12-30 的 Action Card、SSE 与 locale 记录见 [verification/ui-interaction.md](verification/ui-interaction.md)。
 - 已知未完成或边界：本轮新增的 spec 阶段、命令账本、Victory Auditor 与合并/清理路径已由合成/真实 git 单测覆盖，尚未做真实模型 E2E；真实模型闭环目前是单会话/单 run 验证，未覆盖并发多 run、预算/门禁返工/最终树修复等真实失败路径；被忽略/退役事件仍入 journal（回放时忽略）；`ORIGINAL_REQUEST.md` 由宿主写入 `.agents/teamwork/`，`SPEC.md` 由 specMiner 写入，`prompt_draft.md` 同步；Boost 不创建 worktree；Boost falsifier 无工作树指纹检查。
 
 ## 9. 进一步阅读

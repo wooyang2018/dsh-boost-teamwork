@@ -214,9 +214,43 @@ async function waitForProduct(page, runId, accept, label, timeoutMs = 30_000) {
   );
 }
 
-function cardFor(panel, goal) {
-  // RunListItem: <div card><div row><strong title=goal>…</strong>…</div>…</div>.
-  return panel.getByTitle(goal, { exact: true }).first().locator('xpath=../..');
+async function backToList(panel) {
+  const detail = panel.locator('[data-boost-teamwork="run-detail"]').first();
+  if (!(await detail.isVisible().catch(() => false))) return;
+  // RunDetail's first button is the Back control; its text differs by locale.
+  await detail.locator('button').first().click();
+  await panel.locator('[data-boost-teamwork="run-row"]').first().waitFor({ state: 'visible', timeout: 30_000 });
+}
+
+async function clickRow(panel, row) {
+  await row.waitFor({ state: 'visible', timeout: 30_000 });
+  let lastError = null;
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    try {
+      // The row is replaced by RunDetail on click, so a real mouse click can
+      // race the re-render. Dispatch the same DOM click the button handles;
+      // the merge/cleanup decisions below are still real Playwright clicks.
+      await row.evaluate(element => element.click());
+      return;
+    } catch (error) {
+      lastError = error;
+      if (!/not attached|detached/iu.test(String(error?.message ?? ''))) throw error;
+      await panel.page().waitForTimeout(150);
+    }
+  }
+  throw lastError;
+}
+
+async function cardFor(panel, goal) {
+  // The list row is the passive entry; complete decision controls live in RunDetail.
+  await backToList(panel);
+  const row = panel.getByTitle(goal, { exact: true }).first()
+    .locator('xpath=ancestor::button[@data-boost-teamwork="run-row"]');
+  await row.waitFor({ state: 'visible', timeout: 30_000 });
+  await clickRow(panel, row);
+  const detail = panel.locator('[data-boost-teamwork="run-detail"]').first();
+  await detail.waitFor({ state: 'visible', timeout: 30_000 });
+  return detail;
 }
 
 async function cardButtons(card) {
@@ -487,17 +521,22 @@ export default {
       await panel.getByTitle(spec.goal, { exact: true }).first().waitFor({ state: 'visible', timeout: 30_000 });
     }
 
-    const captureCards = async () => Object.fromEntries(await Promise.all(RUN_SPECS.map(async spec => {
-      const card = cardFor(panel, spec.goal);
-      const buttons = await cardButtons(card);
-      return [spec.key, {
-        mergeButtons: buttons.merge.length,
-        cleanupButtons: buttons.cleanup.length,
-        actionButtons: buttons.all.filter(button => isMergeButtonLabel(button.label) || isCleanupButtonLabel(button.label)),
-      }];
-    })));
+    const captureCards = async () => {
+      const captured = {};
+      for (const spec of RUN_SPECS) {
+        const card = await cardFor(panel, spec.goal);
+        const buttons = await cardButtons(card);
+        captured[spec.key] = {
+          mergeButtons: buttons.merge.length,
+          cleanupButtons: buttons.cleanup.length,
+          actionButtons: buttons.all.filter(button => isMergeButtonLabel(button.label) || isCleanupButtonLabel(button.label)),
+        };
+      }
+      return captured;
+    };
 
     const beforeCards = await captureCards();
+    await backToList(panel);
     const beforeViews = Object.fromEntries(RUN_SPECS.map((spec, index) => [spec.key, summarizeView(recovered[index])]));
     const beforeAlert = await panelAlert(panel);
     const uiBeforeDoc = {
@@ -509,7 +548,7 @@ export default {
       cards: beforeCards,
       alert: beforeAlert,
       productViews: beforeViews,
-      note: 'Action buttons are rendered by the real Boost + Teamwork OrchestrationPanel (RunListItem) and enabled only when the run is live.',
+      note: 'Run rows are passive entries; the real Boost + Teamwork RunDetail renders the action buttons and enables them only when the run is live.',
     };
     const uiBeforeCitation = ctx.record('ui-before.json', uiBeforeDoc);
     const beforeShotCitation = await capturePanel(ctx, panel, 'panel-before.png');
@@ -531,7 +570,7 @@ export default {
 
     // ---------- 1. Happy path: merge alpha via the real panel button ----------
     const alpha = seeded.get('mergeCleanup');
-    const alphaCard = cardFor(panel, alpha.goal);
+    const alphaCard = await cardFor(panel, alpha.goal);
     const alphaMergeButton = alphaCard.getByRole('button', { name: MERGE_BUTTON }).first();
     await alphaMergeButton.waitFor({ state: 'visible', timeout: 30_000 });
     const mergeBeforeHead = runGit(repo, ['rev-parse', 'HEAD']).stdout.trim();
@@ -639,7 +678,7 @@ export default {
 
     // ---------- 3. Dirty merged worktree: cleanup click must be refused ----------
     const dirty = seeded.get('dirtyRefusal');
-    const dirtyCard = cardFor(panel, dirty.goal);
+    const dirtyCard = await cardFor(panel, dirty.goal);
     const headBeforeDirty = runGit(repo, ['rev-parse', 'HEAD']).stdout.trim();
     await dirtyCard.getByRole('button', { name: CLEANUP_BUTTON }).first().click();
     const dirtyAlert = await waitFor(
@@ -671,7 +710,7 @@ export default {
 
     // ---------- 4. State-drift unmerged branch: cleanup click must be refused ----------
     const unmerged = seeded.get('unmergedRefusal');
-    const unmergedCard = cardFor(panel, unmerged.goal);
+    const unmergedCard = await cardFor(panel, unmerged.goal);
     const headBeforeUnmerged = runGit(repo, ['rev-parse', 'HEAD']).stdout.trim();
     await unmergedCard.getByRole('button', { name: CLEANUP_BUTTON }).first().click();
     const unmergedAlert = await waitFor(
@@ -703,7 +742,7 @@ export default {
 
     // ---------- 5. Final observations ----------
     const control = seeded.get('unmergedControl');
-    const controlCard = cardFor(panel, control.goal);
+    const controlCard = await cardFor(panel, control.goal);
     const controlButtons = await cardButtons(controlCard);
     const finalCards = await captureCards();
     const finalViews = Object.fromEntries(await Promise.all(RUN_SPECS.map(async spec => {
@@ -769,7 +808,7 @@ export default {
       && actionsAsExpected
       && beforeAlert.visible === false;
     ctx.check('ui.panel-rendered', {
-      title: 'Real Chromium renders the Boost + Teamwork panel with all four runs and their live action controls',
+      title: 'Real Chromium renders all four runs in the workbench and each opened detail shows its live action controls',
       expected: {
         panelVisible: true,
         allTitlesVisible: true,
