@@ -1,6 +1,6 @@
 # Teamwork 隔离：Git worktree 生命周期
 
-本文描述当前实现中的 worktree 创建、子代理运行位置、产物落盘，以及完成后的合并与清理。分层设计与权限模型见 [architecture.md](architecture.md)，命令和用户动作见 [DETAIL.md](DETAIL.md)。
+本文描述当前实现中的 worktree 创建、子代理运行位置、产物落盘，以及完成后的合并与清理。分层设计与权限模型见 [architecture.md](architecture.md)，命令和用户动作见 [usage.md](usage.md)。
 
 ## 1. 规则
 
@@ -54,6 +54,6 @@ worktree 分支不会自动合并、自动删除或 push。Teamwork run 进入 `
 
 ## 5. 验证现状
 
-- 2026-12-30 的真实模型 run `teamwork-c60aaa5e` 在浏览器点击批准后创建 worktree，worker 与全部门禁都在该 worktree 中运行，源仓库没有被该 run 修改。过程见 [real-model-e2e.md](verification/real-model-e2e.md) §3.3。
+- 2026-12-30 的真实模型 run `teamwork-c60aaa5e` 在浏览器点击批准后创建 worktree，worker 与全部门禁都在该 worktree 中运行，源仓库没有被该 run 修改。过程见 [real-model.md](verification/real-model.md) §3.3。
 - 合并、冲突中止、脏仓库拒绝与安全清理由 `tests/worktree.test.mjs` 中的真实 git 临时仓库覆盖。
 - 合并与清理的界面按钮、真实模型下的 failure path 还没有做浏览器或真实模型 E2E。

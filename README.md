@@ -19,6 +19,6 @@
 
 可选 flags：`[mode=development|demo|benchmark]`、`[path=general|focused]`、`[spec=on|off]`（Spec 阶段，默认仅多里程碑/benchmark）、`[victory=on|off]`（终审，默认仅 benchmark/demo）。
 
-文档入口见 [docs/README.md](docs/README.md)：当前用法与限制见 [docs/DETAIL.md](docs/DETAIL.md)，架构与来源见 [docs/architecture.md](docs/architecture.md)，安装见 [docs/install.md](docs/install.md)，验证结论与未覆盖项见 [docs/verification/README.md](docs/verification/README.md)。早期规格、调研和进度快照在 [docs/archive/README.md](docs/archive/README.md)。
+文档入口见 [docs/README.md](docs/README.md)：当前用法与限制见 [docs/usage.md](docs/usage.md)，架构与来源见 [docs/architecture.md](docs/architecture.md)，安装见 [docs/installation.md](docs/installation.md)，验证结论与未覆盖项见 [docs/verification/README.md](docs/verification/README.md)。历史实现和旧方案通过 git 历史查阅。
 
 许可：MIT。

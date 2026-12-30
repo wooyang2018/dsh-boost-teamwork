@@ -1,6 +1,6 @@
 # 安装到 DSH Desktop（使用 tarball）
 
-本页说明如何把当前仓库打包成不可变 tarball，再用 DSH 自带 CLI 安装到 profile。背景和 Windows EPERM 原因见 [desktop-install-notes.md](desktop-install-notes.md)。
+本页说明如何把当前仓库打包成不可变 tarball，再用 DSH 自带 CLI 安装到 profile。背景和 Windows EPERM 原因见 [installation-notes.md](installation-notes.md)。
 
 ## 前置条件
 
@@ -29,13 +29,13 @@
 3. 运行安装脚本。脚本会备份 profile 的 `package.json` 与 `pnpm-lock.yaml`，移除旧插件记录，清理从 `link:` 迁移留下的 Junction，再安装 tarball：
 
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\install-desktop.ps1
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\install\install-desktop.ps1
    ```
 
    如果 tarball 或 CLI 不在默认位置，显式传入参数：
 
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\install-desktop.ps1 `
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\install\install-desktop.ps1 `
      -Tarball "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.0.tgz" `
      -DshCli "D:\deepseek-harness\resources\runtime\cli\bin\dsh.cmd"
    ```

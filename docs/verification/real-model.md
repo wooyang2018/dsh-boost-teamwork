@@ -1,6 +1,6 @@
 # 真实模型端到端验证记录
 
-> 类型：验证记录。本文记录特定日期、版本和隔离环境中的真实模型结果，不是当前操作说明。当前实现见 [architecture.md](../architecture.md) 与 [DETAIL.md](../DETAIL.md)。
+> 类型：验证记录。本文记录特定日期、版本和隔离环境中的真实模型结果，不是当前操作说明。当前实现见 [architecture.md](../architecture.md) 与 [usage.md](../usage.md)。
 >
 > 最近一次真实模型实测：2026-12-30，DSH `0.4.0-rc.2`，模型 `deepseek-v4.1-flash`。之后新增的 Spec 阶段、命令证据账本、Victory Auditor 与 worktree 合并/清理没有做真实模型复验，见 §4。
 
@@ -59,21 +59,21 @@
 - 页面发送 `/boost`，lead 自主选择 `coder`；`boost_worker_l0` 与 `boost_improvement_worker` 均 `completed`，lead 给出 `pass`，run 约 1 分 43 秒到 `completed`，激活 2 次。
 - journal 关键事件：`run_created → route → round0_done → improve_done → lead_verify`。
 - 一次性仓库中生成 `src/greet.mjs` 与 `test/greet.test.mjs`；独立运行 `node --test test/greet.test.mjs` 得到 2/2 通过。
-- 截图：[bt-verify-boost-complete.png](../screenshots/bt-verify-boost-complete.png)。
+- 截图：[boost-complete.png](../screenshots/boost-complete.png)。
 
 ### 3.3 Teamwork 完整闭环与真实 Action Card（`teamwork-c60aaa5e`）
 
-- **草案卡**：真实 lead 在访谈阶段提交草案，run 进入 `awaiting_approval`，`attention.reason=teamwork-draft-approval`。页面出现原生卡片和插件 body，包含标题、摘要与 `Approve & start`。点击前 journal 只有 `run_created, start, draft_ready`，没有 `approve`，worktree 不存在。截图：[bt-verify-card-before.png](../screenshots/bt-verify-card-before.png)。
-- **真实点击**：点击卡片按钮后 run 进入 `approved`，卡片显示 `Processed: Approved`，journal 追加 `approve`，worktree `teamwork-c60aaa5e` 创建。截图：[bt-verify-card-after.png](../screenshots/bt-verify-card-after.png)。
+- **草案卡**：真实 lead 在访谈阶段提交草案，run 进入 `awaiting_approval`，`attention.reason=teamwork-draft-approval`。页面出现原生卡片和插件 body，包含标题、摘要与 `Approve & start`。点击前 journal 只有 `run_created, start, draft_ready`，没有 `approve`，worktree 不存在。截图：[action-card-before.png](../screenshots/action-card-before.png)。
+- **真实点击**：点击卡片按钮后 run 进入 `approved`，卡片显示 `Processed: Approved`，journal 追加 `approve`，worktree `teamwork-c60aaa5e` 创建。截图：[action-card-after.png](../screenshots/action-card-after.png)。
 - **自动完成**：无需额外模型工具 drive，AutoRunner 完成 orchestrator 计划（M1：`src/slugify.mjs`、`test/slugify.test.mjs`）、worker、Gate 1 与 Gate 2、最终树三角色门禁、`finalize`，run 约 2 分 51 秒到 `completed`，激活 8 次。journal 包含 `plan, gate_result, final_gate_result, finalize`。
-- worktree 中独立运行 `node --test test/slugify.test.mjs` 得到 4/4 通过。截图：[bt-verify-teamwork-complete.png](../screenshots/bt-verify-teamwork-complete.png)。
+- worktree 中独立运行 `node --test test/slugify.test.mjs` 得到 4/4 通过。截图：[teamwork-complete.png](../screenshots/teamwork-complete.png)。
 
 ### 3.4 该轮发现并修复的缺陷
 
 1. **受限门禁角色全部 fail-closed**：首次 Teamwork（`teamwork-2f74d75b`）的 M1 三个门禁角色启动后立即报 `activation error`，重试 3 轮后进入 `gate_contract_failed`。根因不是模型报告，而是适配器用 `tools.restrict.call(child.ctx, …)` 重绑了服务方法；`tools.restrict` 从服务绑定的 `this.ctx` 读取作用域，重绑后抛错并被 fail-closed 中断。改为 `child.ctx.tools.restrict(...)` 后，重新运行的 Teamwork 完成全部门禁与最终树校验。回归见 `tests/adapter.test.mjs`、`tests/host-ui.test.mjs`。
 2. **Action Card 已处理文案缺少 locale key**：`card.processed` 在 zh/en 字典中都不存在，批准后显示字面量 key。补齐 `已处理：{phase}` 与 `Processed: {phase}`，新增 `tests/client-locale.test.mjs`，并在第二次真实点击中确认显示 `Processed: Approved`。
 
-浏览器层面的 SSE 重连、5 秒降级轮询、语言切换、打开来源会话与运行条发现见 [ui-interaction-verification.md](ui-interaction-verification.md)。
+浏览器层面的 SSE 重连、5 秒降级轮询、语言切换、打开来源会话与运行条发现见 [ui-interaction.md](ui-interaction.md)。
 
 ## 4. 后续增强轮次（未做真实模型 E2E）
 
@@ -96,4 +96,4 @@
 - 真实模型闭环目前只到单会话、单 run。并发多 run、计划或门禁报告非法重试、预算耗尽、返工耗尽、最终树修复与 worker 失败恢复没有真实模型证据。
 - 2026-12-30 的门禁报告被 Host 校验接受并写入 `gate_result` 与 `final_gate_result`，但没有逐个审计子会话是经 `bt_submit_report` 工具还是 `bt-report` 回退围栏提交。
 - 测试 fixture 的完全权限只作用于一次性隔离 home，不代表默认权限配置已经修复。
-- 历史基线验证见 [ui-interaction-verification.md](ui-interaction-verification.md) 与 [archive/2026-12-30-ui-baseline-verification.md](../archive/2026-12-30-ui-baseline-verification.md)。
+- 浏览器层面的验证见 [ui-interaction.md](ui-interaction.md)。

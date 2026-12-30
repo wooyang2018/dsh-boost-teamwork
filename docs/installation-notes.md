@@ -1,6 +1,6 @@
 # 桌面安装方式说明：tarball、link 与 Windows EPERM
 
-本页解释 [install.md](install.md) 为什么使用 tarball，以及从 `link:` 迁移时为什么需要先退出 DSH Desktop。操作步骤只在 [install.md](install.md) 维护。
+本页解释 [installation.md](installation.md) 为什么使用 tarball，以及从 `link:` 迁移时为什么需要先退出 DSH Desktop。操作步骤只在 [installation.md](installation.md) 维护。
 
 ## `link:` 与 tarball 的区别
 

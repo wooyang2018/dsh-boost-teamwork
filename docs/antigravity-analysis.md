@@ -1,8 +1,8 @@
 # 反重力（Antigravity）Boost / Teamwork 实现解析
 
 - 日期：2026-12-30
-- 对象：本机安装的 Antigravity 2.35.0（`C:\Users\weyoungli\AppData\Local\Programs\Antigravity\resources\bin\language_server.exe`，256,059,616 字节，SHA-256 `4983d9bd…`，与 [archive/antigravity-sync-2026-12-24.md](archive/antigravity-sync-2026-12-24.md) 记录一致）
-- 方法：只读提取 binary 中的内置提示词字符串（脚本在 `tools/extract-antigravity.mjs` 与 `.tmp/`，原始文本不入库），按角色与流程手工整理。下面**不是**官方原文，而是对其行为与结构的自有措辞转述；个别角色（如 Layer 0 编码 worker）的完整提示词在 binary 中并非连续字符串，只能从角色描述、调度模板与报告模板推断其行为。
+- 对象：本机安装的 Antigravity 2.35.0（`C:\Users\weyoungli\AppData\Local\Programs\Antigravity\resources\bin\language_server.exe`，256,059,616 字节，SHA-256 `4983d9bd…`；可用 `tools/antigravity/extract-antigravity.mjs` 重新提取校验）
+- 方法：只读提取 binary 中的内置提示词字符串（脚本在 `tools/antigravity/extract-antigravity.mjs` 与 `.tmp/`，原始文本不入库），按角色与流程手工整理。下面**不是**官方原文，而是对其行为与结构的自有措辞转述；个别角色（如 Layer 0 编码 worker）的完整提示词在 binary 中并非连续字符串，只能从角色描述、调度模板与报告模板推断其行为。
 
 ## 1. Boost 的实际实现
 
