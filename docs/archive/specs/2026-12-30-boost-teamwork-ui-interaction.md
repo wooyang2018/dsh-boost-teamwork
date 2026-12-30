@@ -1,9 +1,11 @@
-# Boost × Teamwork UI 交互规格：对话优先的运行、审批与审阅
+# Boost × Teamwork UI 交互规格：对话优先的运行、审批与审阅（归档）
 
-- 状态：已批准（2026-12-30，用户确认了四项关键决策与设计提案）
+- 状态：已批准（2026-12-30），已归档；当前实现见 [architecture.md](../../architecture.md) 与 [DETAIL.md](../../DETAIL.md)
 - 适用：`dsh-boost-teamwork` 0.1.0，DSH `0.4.0-rc.1`（`engines.dsh` 维持 `>=0.4.0-rc.1 <0.4.1`）
-- 关联：[主规格 2026-12-29](2026-12-29-boost-teamwork.md)、[worktree-isolation.md](../worktree-isolation.md)、[real-model-e2e.md](../real-model-e2e.md)、[optimization-plan.md](../optimization-plan.md)
+- 关联：[主规格 2026-12-29](2026-12-29-boost-teamwork.md)、[当前 worktree 说明](../../worktree-isolation.md)、[真实模型验证](../../verification/real-model-e2e.md)、[早期优化计划](../optimization-plan.md)
 - 证据口径：本规格中的「事实」分三类标注——**只读源码/文档**、**本次已运行的检查**（`cordis_inspect` 读取 live slot/服务、`node --test`）、**历史实测记录**（项目文档记录的真实模型 E2E/截图）。未经运行的列为风险或证据缺口。
+
+> **归档文档**：本规格描述对话优先改造的目标与当时设计，包含后来退役的受保护文件、`reviewGate` 等机制。当前行为和接口以 [architecture.md](../../architecture.md) 与 [DETAIL.md](../../DETAIL.md) 为准；有效验证结论见 [verification/ui-interaction-verification.md](../../verification/ui-interaction-verification.md)。
 
 ## 1. 背景与目标
 

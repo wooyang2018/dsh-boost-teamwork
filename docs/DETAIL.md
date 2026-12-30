@@ -1,4 +1,6 @@
-# Boost + Teamwork 使用说明
+# Boost + Teamwork 使用参考
+
+本页是安装后的使用参考：命令、可选参数、交互界面、模型工具与限制。安装步骤见 [install.md](install.md)，实现结构和设计取舍见 [architecture.md](architecture.md)。
 
 ## 命令
 

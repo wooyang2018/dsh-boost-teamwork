@@ -1,6 +1,6 @@
-# S1/S2 进度快照（2026-12-29 02:10）
+# S1/S2 进度快照（2026-12-29 02:10，归档）
 
-> **历史快照**：以下为 S1/S2 进行中的进度。后续变化：Teamwork 隔离已改为**仅 Git worktree**（原复制工作副本实现与测试已删除，见 [worktree-isolation.md](worktree-isolation.md)）；测试从 25 项增至 53 项；Boost 真实模型闭环与 Teamwork worktree 实机验证已完成（见 [real-model-e2e.md](real-model-e2e.md)）。当前状态见 [architecture.md](architecture.md) 与 [DETAIL.md](DETAIL.md)。
+> **归档文档**：以下为 S1/S2 进行中的进度，工具、状态和测试数都保持当时写法。后续 Teamwork 隔离改为**仅 Git worktree**（当前见 [worktree-isolation.md](../worktree-isolation.md)）；真实模型验证见 [verification/real-model-e2e.md](../verification/real-model-e2e.md)；当前状态见 [architecture.md](../architecture.md) 与 [DETAIL.md](../DETAIL.md)。
 >
 ## 已完成并验证
 

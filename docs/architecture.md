@@ -1,6 +1,6 @@
 # 架构与来源：Boost + Teamwork DSH 插件
 
-本文说明 `dsh-boost-teamwork` 的分层结构、各层为什么这样划分、每一部分参考了哪些项目，以及从实现和真实模型验证中沉淀下来的经验。它属于解释型文档（Explanation）：想查命令和工具用法看 [DETAIL.md](DETAIL.md)，想复现验证看 [real-model-e2e.md](real-model-e2e.md)，想查隔离细节看 [worktree-isolation.md](worktree-isolation.md)。
+本文说明 `dsh-boost-teamwork` 的分层结构、各层为什么这样划分、每一部分参考了哪些项目，以及从实现和真实模型验证中沉淀下来的经验。它属于解释型文档（Explanation）：命令和工具用法见 [DETAIL.md](DETAIL.md)，验证结果与未覆盖项见 [verification/README.md](verification/README.md)，Teamwork 隔离生命周期见 [worktree-isolation.md](worktree-isolation.md)，文档总索引见 [README.md](README.md)。
 
 ## 1. 一句话概括
 
@@ -94,7 +94,7 @@ DSH 要求子代理名为 1–32 个小写字母/数字/连字符、字母开头
 
 ### 4.8 UI 对话优先、动作只归用户
 
-宿主通过 `ctx.inject(['webServer'], …)` 注册认证路由：`GET /api/boost-teamwork/state`（按 sessionId/runId 过滤的只读快照）、`GET /api/boost-teamwork/events`（SSE 推送快照）、`POST /api/boost-teamwork/actions`（用户动作）。客户端在侧栏主面板与 composer dock 渲染运行条、状态与可执行动作，并把需要拍板的场景渲染为 DSH 原生 Action Card；动作按钮由 Host 按当前 run 状态生成，只有用户在界面上点击才生效。面板同时展示时间线、里程碑、每轮门禁的角色/裁决/findings/evidence、预算、worktree 与规格草案。
+宿主通过 `ctx.inject(['webServer'], …)` 注册认证路由：`GET /api/boost-teamwork/state`（按 sessionId/runId 过滤的只读快照）、`GET /api/boost-teamwork/events`（SSE 推送快照）、`POST /api/boost-teamwork/actions`（用户动作）。客户端在侧栏主面板和会话输入区运行条（`conversation.input.dock`）渲染状态与可执行动作，并把需要拍板的场景渲染为 DSH 原生 Action Card；动作按钮由 Host 按当前 run 状态生成，只有用户在界面上点击才生效。面板同时展示时间线、里程碑、每轮门禁的角色/裁决/findings/evidence、预算、worktree 与规格草案。
 
 ## 5. 每一部分借鉴了哪些项目（已收敛）
 
@@ -105,7 +105,7 @@ DSH 要求子代理名为 1–32 个小写字母/数字/连字符、字母开头
 | 层 | 来源 | 内容 |
 |---|---|---|
 | 行为、流程、角色、门禁、报告格式 | Antigravity 公开文档 + 本机 2.35.0 安装的 `language_server.exe` 内置提示词（只读提取，见 [antigravity-analysis.md](antigravity-analysis.md)） | Boost：Solo/Delegation（DeepCoder / DeepInvestigator）、No Pre-work、coordinator → worker → improvement → 独立复核、五段改进报告、Succession 32；Teamwork：Sentinel 四件事、Task Interview + `[skip-interview]`、Interviewer 九步 Prompt Crafting、Orchestrator 三阶段 SWE 循环（Spec → Implement/Test → Gate 1 与 Gate 2 并行）、最多 32 轮修复、Gate 1 test writer 跑规范 build/test、Gate 2 reviewer/challenger 分片、Victory Auditor 三阶段（蓝图） |
-| 宿主接入 | DeepSeek Harness `0.4.0-rc.1` 原生 API（见 [s0-findings.md](s0-findings.md)） | `ctx.inject` / `ctx.effect`、命令与工具注册、`subagents.startActivation`、`agent.followup`、`tools.restrict` / `tools.guard`、客户端 slots、Action Card、`webServer.register`；worktree 由自建 `git worktree add` 实现（不依赖实验包） |
+| 宿主接入 | DeepSeek Harness `0.4.0-rc.2` 原生 API（`engines.dsh` 允许 `>=0.4.0-rc.1 <0.4.1`；早期探测见 [archive/s0-findings.md](archive/s0-findings.md)） | `ctx.inject` / `ctx.effect`、命令与工具注册、`subagents.startActivation`、`agent.followup`、`tools.restrict` / `tools.guard`、客户端 slots、Action Card、`webServer.register`；worktree 由自建 `git worktree add` 实现（不依赖实验包） |
 | 本插件自有 | 本仓库 | 纯函数状态机、每 run 的 JSONL 哈希链日志与重启回放、扁平 host driver、RunRuntime 自动推进与用户决策服务、worktree-only 隔离、人工门与硬预算、对话优先的只读派生 UI |
 
 ### 5.2 与官方不同的选择性取舍
@@ -120,7 +120,7 @@ DSH 要求子代理名为 1–32 个小写字母/数字/连字符、字母开头
 
 ### 5.3 历史调研（非设计依据）
 
-- 早期工程实践调研（`claw-orchestrator`、`OpenCode-Team`、`teamwork-dsh`、`teamwork-engine`、`antigravity-xteam`、`agy-skills` 等）记录在 [reference-strategy.md](reference-strategy.md)、[teamwork-reference-survey.md](teamwork-reference-survey.md)、[optimization-plan.md](optimization-plan.md)；自 2026-12-30 起不再作为实现蓝图，仅作背景资料。
+- 早期工程实践调研（`claw-orchestrator`、`OpenCode-Team`、`teamwork-dsh`、`teamwork-engine`、`antigravity-xteam`、`agy-skills` 等）记录在 [archive/reference-strategy.md](archive/reference-strategy.md)、[archive/teamwork-reference-survey.md](archive/teamwork-reference-survey.md) 与 [archive/optimization-plan.md](archive/optimization-plan.md)；自 2026-12-30 起不再作为实现蓝图，仅作背景资料。
 - 早期提示词曾改编自 `Rea1Felix/agy-skills`（MIT），2026-12-30 已按反重力行为重写；历史声明保留在 `THIRD_PARTY_NOTICES.md`。
 - 早期借鉴的 `amend`、`reviewGate`、`protected-tests`/三态裁决、终审预算等非官方机制已在 2026-12-30 的对齐中退役。
 
@@ -129,7 +129,7 @@ DSH 要求子代理名为 1–32 个小写字母/数字/连字符、字母开头
 1. **真实模型 E2E 抓得到单测抓不到的缺陷。** 合成 adapter 的测试全过之后，真实模型链路仍连续暴露子代理名非法、`maxDepth: 0` 拒绝合法子代理、恢复重试同名、`agents.create` 的 `cwd` 位置等问题。每个都补了单测与真实复验。
 2. **工具返回值就是模型能看到的状态视图。** 内核 reducer 对非法状态 silent no-op，工具却回显 `state=improving`，真实模型因此误以为验证通过。修复是让工具明确返回 `(ignored: …) … next=…`。给模型设计的输出要说明“发生了什么、下一步是什么”。
 3. **把命名、路径、深度这些当接口约束，并在测试里证明唯一性。** `activationName` 的随机后缀曾只有 2 位 base36，20 次调用约 15% 概率撞名；改成“时间 + 单调计数器 + 盐”后连跑 4 次全过。
-4. **行为规格要与一手版本对齐。** 社区蓝本 `agy-skills` 的 Succession 阈值是 16，官方本机 2.35 已是 32；5 段报告模板和 Teamwork 产物要求也变了。升级判断靠可复现的只读提取脚本 + 哈希记录（[antigravity-sync-2026-12-24.md](antigravity-sync-2026-12-24.md)），且只转写行为规则、用自有措辞。
+4. **行为规格要与一手版本对齐。** 社区蓝本 `agy-skills` 的 Succession 阈值是 16，官方本机 2.35 已是 32；5 段报告模板和 Teamwork 产物要求也变了。升级判断靠可复现的只读提取脚本 + 哈希记录（[archive/antigravity-sync-2026-12-24.md](archive/antigravity-sync-2026-12-24.md)），且只转写行为规则、用自有措辞。
 5. **能代码强制就别只写提示词。** 只读角色用 `tools.restrict` 在子代理自己的上下文里 deny 写/执行/委派工具，再用 `tools.guard` 兜底；预算、状态迁移、worktree 创建、用户动作权限都在宿主代码里。提示词只负责“怎么做得更好”，不负责“能不能越权”。
 6. **抓住核心，少造机制。** 反重力的核心是：Boost 的“路由 → 实现 → 改进 → 复核”，Teamwork 的“访谈 → 批准 → Spec → 实现/测试 → Gate 1/2 → 完成”。不属于这条主线的机制（amend、reviewGate、受保护测试、终审预算）会增加维护面却与官方行为不一致，已整体移除；保留的每条机制都能对应到官方角色或 DSH 宿主约束。
 7. **隔离宁可失败，也不静默降级。** 用户明确选择 worktree 后，copy 方案被整体删除；非 Git 仓库、无提交、分支已存在都报错。实机验证证明 worker 改动只落在 worktree 分支、源仓库 `git status` 保持干净。代价是合并与清理交给人工，这是有意的选择。
@@ -159,15 +159,15 @@ DSH 要求子代理名为 1–32 个小写字母/数字/连字符、字母开头
 ## 8. 现状与边界
 
 - 测试：`node --test tests/*.test.mjs` 共 **104 项通过**，覆盖内核、引擎恢复、Teamwork 合成 adapter 全流程（plan → worker → Gate 1 test writer + Gate 2 reviewer/challenger → final gate → finalize）、spec 阶段与 plan_revalidated、Victory Auditor 的通过/拒绝/修复回环、合约失败重试与升级、预算与人工门、final repair、命令账本与 `bt_run_command`、角色权限策略与守卫、结构化报告工具与解析、worktree 树指纹、真实 git 的合并/冲突/清理、RunRuntime 自动推进、UI 读模型、Action Card 与 zh/en 字典完整性。
-- 真实模型验证（DSH 0.4.0-rc.2，`deepseek-v4.1-flash`）：历史 Boost 闭环 `boost-129c30cd`；2026-12-30 隔离凭据复验中 Boost coder `boost-980c1be4` 与 Teamwork `teamwork-c60aaa5e` 均完整到 `completed`，Teamwork 真实草案 Action Card 在浏览器中点击批准并自动跑完里程碑与最终树门禁。期间修复了受限门禁角色的 `tools.restrict` 调用绑定错误。详见 [real-model-e2e.md](real-model-e2e.md)、[ui-interaction-verification.md](ui-interaction-verification.md) §5 与 [worktree-isolation.md](worktree-isolation.md)。
-- UI：对话优先交互（运行条、Action Card、侧栏面板、SSE）见 [specs/2026-12-30-boost-teamwork-ui-interaction.md](specs/2026-12-30-boost-teamwork-ui-interaction.md) 与 [ui-interaction-verification.md](ui-interaction-verification.md)。
+- 真实模型验证（DSH 0.4.0-rc.2，`deepseek-v4.1-flash`）：历史 Boost 闭环 `boost-129c30cd`；2026-12-30 隔离凭据复验中 Boost coder `boost-980c1be4` 与 Teamwork `teamwork-c60aaa5e` 均完整到 `completed`，Teamwork 真实草案 Action Card 在浏览器中点击批准并自动跑完里程碑与最终树门禁。期间修复了受限门禁角色的 `tools.restrict` 调用绑定错误。详见 [verification/real-model-e2e.md](verification/real-model-e2e.md)、[verification/ui-interaction-verification.md](verification/ui-interaction-verification.md) 与 [worktree-isolation.md](worktree-isolation.md)。
+- UI：对话优先交互（运行条、Action Card、侧栏面板、SSE）的当前实现见本文与 [DETAIL.md](DETAIL.md)，验证结果见 [verification/ui-interaction-verification.md](verification/ui-interaction-verification.md)，交互规格基线已归档到 [archive/specs/2026-12-30-boost-teamwork-ui-interaction.md](archive/specs/2026-12-30-boost-teamwork-ui-interaction.md)。
 - 已知未完成或边界：本轮新增的 spec 阶段、命令账本、Victory Auditor 与合并/清理路径已由合成/真实 git 单测覆盖，尚未做真实模型 E2E；真实模型闭环目前是单会话/单 run 验证，未覆盖并发多 run、预算/门禁返工/最终树修复等真实失败路径；被忽略/退役事件仍入 journal（回放时忽略）；`ORIGINAL_REQUEST.md` 由宿主写入 `.agents/teamwork/`，`SPEC.md` 由 specMiner 写入，`prompt_draft.md` 同步；Boost 不创建 worktree；Boost falsifier 无工作树指纹检查。
 
 ## 9. 进一步阅读
 
-- 使用说明与限制：[DETAIL.md](DETAIL.md)
-- 反重力 Boost / Teamwork 实现解析：[antigravity-analysis.md](antigravity-analysis.md)
-- 设计规格：[specs/2026-12-29-boost-teamwork.md](specs/2026-12-29-boost-teamwork.md)、[specs/2026-12-30-boost-teamwork-ui-interaction.md](specs/2026-12-30-boost-teamwork-ui-interaction.md)
-- 决策与调研：[reference-strategy.md](reference-strategy.md)、[teamwork-reference-survey.md](teamwork-reference-survey.md)、[optimization-plan.md](optimization-plan.md)、[antigravity-sync-2026-12-24.md](antigravity-sync-2026-12-24.md)
-- 隔离与验证：[worktree-isolation.md](worktree-isolation.md)、[worktrees-research.md](worktrees-research.md)、[real-model-e2e.md](real-model-e2e.md)、[ui-interaction-verification.md](ui-interaction-verification.md)
-- 历史快照：[s0-findings.md](s0-findings.md)、[s1-progress.md](s1-progress.md)、[s2-implementation.md](s2-implementation.md)
+- 文档总索引与状态约定：[README.md](README.md)
+- 使用与安装：[DETAIL.md](DETAIL.md)、[install.md](install.md)
+- 验证与边界：[verification/README.md](verification/README.md)
+- 隔离参考：[worktree-isolation.md](worktree-isolation.md)
+- 反重力行为解析：[antigravity-analysis.md](antigravity-analysis.md)
+- 历史规格、调研与进度：[archive/README.md](archive/README.md)

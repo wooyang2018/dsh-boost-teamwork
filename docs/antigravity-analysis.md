@@ -1,7 +1,7 @@
 # 反重力（Antigravity）Boost / Teamwork 实现解析
 
 - 日期：2026-12-30
-- 对象：本机安装的 Antigravity 2.35.0（`C:\Users\weyoungli\AppData\Local\Programs\Antigravity\resources\bin\language_server.exe`，256,059,616 字节，SHA-256 `4983d9bd…`，与 [antigravity-sync-2026-12-24.md](antigravity-sync-2026-12-24.md) 记录一致）
+- 对象：本机安装的 Antigravity 2.35.0（`C:\Users\weyoungli\AppData\Local\Programs\Antigravity\resources\bin\language_server.exe`，256,059,616 字节，SHA-256 `4983d9bd…`，与 [archive/antigravity-sync-2026-12-24.md](archive/antigravity-sync-2026-12-24.md) 记录一致）
 - 方法：只读提取 binary 中的内置提示词字符串（脚本在 `tools/extract-antigravity.mjs` 与 `.tmp/`，原始文本不入库），按角色与流程手工整理。下面**不是**官方原文，而是对其行为与结构的自有措辞转述；个别角色（如 Layer 0 编码 worker）的完整提示词在 binary 中并非连续字符串，只能从角色描述、调度模板与报告模板推断其行为。
 
 ## 1. Boost 的实际实现
@@ -133,7 +133,7 @@
 | Victory Auditor 三阶段、零共享上下文、VICTORY CONFIRMED/REJECTED | 已接入为**条件式终审**：`benchmark`/`demo`（或 `[victory=on]`）在最终树门禁通过后派发 `teamwork_victory_auditor`，要求账本命令证据；reject → final_repair → 重验 | `development` 默认不派发，与小任务上的 final gate 不重复；与官方 General 默认路径保持一致 |
 | Spec miner / Spec reviewer 角色 | 已接入：多里程碑计划或 `benchmark`（或 `[spec=on]`）下，宿主先落盘 ORIGINAL_REQUEST.md，specMiner 写 SPEC.md，全新只读 specReviewer 评审，通过后 orchestrator 据 SPEC 重新提交计划 | `[spec=off]` 可关闭；`maxSpecRounds` 默认 2，耗尽进人工门 |
 | amend / reviewGate / protected-tests / 终审预算（早期非官方机制） | 不属于官方 General 流程，已退役：`contract.js` 删除，`amend`、`reviewGate`、`milestone_human_gate`、`protected_*`、`final_audit` 事件与配置全部移除 | 对应测试同步更新 |
-| 报告格式（Skepticism Disclaimer 五段） | 写入 Boost 改进/调查提示词；gate/plan 角色额外给出宿主可解析的 JSON 约定 | 因为 host 用 `parseJsonFromSummary` 解析 plan 与 verdict |
+| 报告格式（Skepticism Disclaimer 五段） | 写入 Boost 改进/调查提示词；gate/plan 角色额外提交宿主可校验的结构化 JSON 报告 | 当前通过 `bt_submit_report` 提交，工具不可用时才接受唯一 `bt-report` 围栏；不再从普通摘要里猜 JSON |
 
 ## 4. 与官方的结构性差异（DSH 适配）
 

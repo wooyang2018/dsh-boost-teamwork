@@ -1,6 +1,10 @@
-# UI 交互改造验证记录（2026-12-30）
+# UI 交互改造验证基线（commit 80e7f05）
 
-对应规格：[2026-12-30-boost-teamwork-ui-interaction.md](specs/2026-12-30-boost-teamwork-ui-interaction.md)。
+> **归档文档（2026-12-30 基线）**：本文是未配置模型凭据时对隔离 DSH Web 的基线验证，保留用于追溯当时已证实的行为和缺口。当前结论见 [ui-interaction-verification.md](../verification/ui-interaction-verification.md)，当前实现见 [architecture.md](../architecture.md) 与 [DETAIL.md](../DETAIL.md)。
+
+> 以下正文保留当时写法：其中的旧工具、旧状态和旧测试数不代表当前实现。
+
+对应规格（已归档）：[2026-12-30-boost-teamwork-ui-interaction.md](specs/2026-12-30-boost-teamwork-ui-interaction.md)。
 
 > 验证基线：commit `80e7f05`（conversation-first UI/runtime checkpoint，72 项测试通过）。交付后若工作区出现其他并行会话的 Teamwork 对齐改动（例如移除终审/人工门/reviewGate），测试与行为以那个会话的提交为准。
 
@@ -17,7 +21,7 @@
 
 - 环境：DSH `0.4.0-rc.1`，`DSH_HOME=.tmp/web-home`，profile `web`（`dsh-boost-teamwork` 以 `link:E:/Workspace/Developing/boost-teamwork` 安装），`dsh web --no-open --port 13999`。
 - 该 profile **没有配置模型 API Key**（界面显示 `MISSING_CREDENTIAL`），因此使用预置的运行状态（通过引擎 journal 生成）验证界面，而非真实模型闭环。
-- 已验证（截图见 `docs/screenshots/ui-*.png`）：
+- 已验证（截图见 `docs/screenshots/archive/ui-*.png`）：
   1. 侧栏出现「Boost + Teamwork」入口并打开面板；空状态与中文文案正常。
   2. 面板显示 `等待我处理` 分组（Boost 预算耗尽/改进失败、Teamwork 草案待批准、里程碑人工门）与 `已结束` 分组；动作按钮本地化（继续改进 / 接受当前结果 / 批准并开始 / 通过并继续等）。
   3. 详情页显示运行概览、时间线、Teamwork 详情、里程碑、每轮门禁的角色/裁决、evidence 的命令/退出码/stdout SHA-256 短码。
@@ -41,34 +45,3 @@
 - Host：`run-view.js`（RunView/timeline 派生）、`runtime.js`（用户动作、AutoRunner、卡片/摘要唤醒、会话事件）、`naming.js`、`index.js`（4 个工具、认证 HTTP 路由与 SSE、Action Card kind、恢复后 kick）。
 - Client：运行条、决策卡 body、命令卡片行（`/boost`、`/teamwork`）、可下钻面板、共享 store/SSE/降级轮询、zh/en 字典、关闭订阅清理；删除旧 composer dock 与旧 3s 全局轮询。
 - 文档：README、DETAIL 与本验证记录；`package.json` 的 `dsh.client.inject` 增加 action-cards 客户端包。
-
-## 5. 2026-12-30 凭据与真实浏览器补验（DSH 0.4.0-rc.2）
-
-本节覆盖 §3 的历史缺口；§1–§4 保留为 `80e7f05` 基线的原始记录。
-
-### 5.1 环境
-
-- 独立 `DSH_HOME=.tmp/bt-verify/home`、profile `verify` 链接当前工作树；credentials 条目按路径读取现有凭据文件（不复制、不输出密钥），模型 `deepseek-v4.1-flash`，最小请求先返回 `PONG`。
-- 真实 Chromium（Playwright 驱动）连接隔离 Web 服务。需要注入故障时页面经过仅监听 loopback 的测试代理 [fault-proxy.mjs](../tools/verify/fault-proxy.mjs)；日志只记录方法、路径、状态和相对时间，不记录 token、query、header 或正文。
-- 确定性 UI 场景使用 [seed-run.mjs](../tools/verify/seed-run.mjs) 写入的 Boost 人工门 run；它只用于界面机制验证，**不作为真实模型 Action Card 或完成闭环的证据**。真实模型证据见 [real-model-e2e.md](real-model-e2e.md) §6。
-
-### 5.2 已补齐的结果
-
-1. **Action Card 真实出卡与点击**：真实 Teamwork lead 提交草案后，页面显示原生卡片与插件 body（标题、摘要、`Approve & start`）。点击前 `awaiting_approval`、journal 无 `approve`、worktree 不存在；浏览器实际点击后 run 变 `approved`、worktree 创建、journal 记录 `approve`，卡片更新为 `Processed: Approved`。随后 AutoRunner 自动完成全部里程碑门禁、最终树门禁与 finalize，run `teamwork-c60aaa5e` 到 `completed`。截图：[bt-verify-card-before.png](screenshots/bt-verify-card-before.png)、[bt-verify-card-after.png](screenshots/bt-verify-card-after.png)、[bt-verify-teamwork-complete.png](screenshots/bt-verify-teamwork-complete.png)。
-2. **真实模型 E2E**：Boost coder `boost-980c1be4` 与 Teamwork `teamwork-c60aaa5e` 均到 `completed`；产物和 `node --test` 独立复核通过（2/2、4/4）。首轮 Teamwork 发现受限门禁角色因 `tools.restrict` 绑定错误全部立即失败，已修复并重跑。详见 [real-model-e2e.md](real-model-e2e.md) §6。
-3. **SSE 断线重连与降级轮询**：故障代理以网络级 reset 切断 `/events`。运行条立即显示英文重连文案；未结束 run 存在且页面可见时，`/state` 轮询间隔实测为 4996 ms。故障期间从页面外把 run 置为 `completed`，界面在 4875 ms 内由轮询更新并从运行条消失；随后不再有新轮询。恢复代理后 SSE 自动重连、重连提示消失，继续观察 6.2 秒无 `/state` 请求。截图：[bt-verify-sse-reconnecting.png](screenshots/bt-verify-sse-reconnecting.png)、[bt-verify-sse-recovered.png](screenshots/bt-verify-sse-recovered.png)。
-4. **英文 locale**：用宿主设置把语言从英文切到中文再切回英文，面板标题/分组/动作按钮、运行条、真实 Action Card 的提示和已处理状态均正确渲染，未出现 locale key 字面量。验证中发现 `card.processed` 在 zh/en 字典中都缺失，已补齐并新增 `tests/client-locale.test.mjs`，随后重新真实点击验证。截图：[bt-verify-locale-en.png](screenshots/bt-verify-locale-en.png)、[bt-verify-locale-zh.png](screenshots/bt-verify-locale-zh.png)。
-5. **打开来源会话**：在面板详情中核对来源会话 `session-55ce7184-89e8-4e48-90a1-75e43fa90d69` 后点击 `Open session`，主区域回到该会话（标题 `Reply with exactly PONG.`，消息 `PONG` 可见），未停留在面板。截图：[bt-verify-open-session-before.png](screenshots/bt-verify-open-session-before.png)、[bt-verify-open-session-after.png](screenshots/bt-verify-open-session-after.png)。
-6. **刷新后运行条发现已有运行**：在一个没有 `/boost` 命令卡片行、也没有先打开面板的会话中加载页面，预置的未结束 run 直接出现在运行条。实现改为运行条挂载/切换会话时发起一次 `store.ensure()`，并合并同时在途的重复 `ensure`；界面实测只有发现所需的初始请求，之后依赖 SSE，进入终态且面板关闭后没有周期请求。截图：[bt-verify-runbar-discovery.png](screenshots/bt-verify-runbar-discovery.png)。
-
-### 5.3 本轮代码变更
-
-- [client.js](../src/client/client.js)：运行条一次性发现与并发 `ensure` 合并；用独立的 `esOpen` 标记 SSE 是否真正打开，避免重连期间收到轮询快照时误把状态标回 live；运行条增加本地化重连提示；补齐 `card.processed`。
-- [adapter.js](../src/host/adapter.js)：受限角色通过 `child.ctx.tools.restrict(...)` 应用工具限制，修复此前 `.call(child.ctx, …)` 导致真实门禁角色启动即失败的问题；[adapter.test.mjs](../tests/adapter.test.mjs) 与 [host-ui.test.mjs](../tests/host-ui.test.mjs) 的 fake 同步新接口。
-- [client-locale.test.mjs](../tests/client-locale.test.mjs)：检查 zh/en 字典键一致、所有字面量 `t('…')` key 均存在、已处理卡片文案已注册。
-- 验证脚本集中在 [tools/verify](../tools/verify/README.md)；不随插件发布。
-
-### 5.4 回归与剩余边界
-
-- 完整测试：`node --test tests/*.test.mjs` → **104 项通过，0 失败**（含并行 Teamwork 对齐改动与本次新增测试）。
-- 本轮没有验证多标签并发点击、真实模型下的预算耗尽/门禁返工/最终树修复、远程 HTTPS 等路径；这些只在 fake-host/合成 adapter 单测或静态检查中覆盖，不能据本节宣称已实测。

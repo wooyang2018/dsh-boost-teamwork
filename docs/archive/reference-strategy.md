@@ -1,6 +1,6 @@
-# 参考策略决策：官方原版 vs. 优质 GitHub 项目
+# 参考策略决策：官方原版 vs. 优质 GitHub 项目（归档）
 
-> **2026-12-30 收敛**：设计与提示词的唯一一手依据是反重力官方实现（见 [antigravity-analysis.md](antigravity-analysis.md)）。本文中的其他 GitHub 项目仅为早期调研背景，不再是实现蓝图。
+> **归档文档（2026-12-29 调研）**：当前设计与提示词的唯一一手依据是反重力官方实现，见 [antigravity-analysis.md](../antigravity-analysis.md)；当前架构与来源见 [architecture.md](../architecture.md)。本文中的阶段优先级、开源项目取舍和旧工具名只作早期背景，不再是实施依据。
 
 - 日期：2026-12-29
 - 范围：`boost-teamwork` DSH 插件
@@ -92,4 +92,4 @@
 | `@deepseek-ai/dsh-experimental-worktree` 调研 | 作为自建 `git worktree add` 的依据（默认池位置、分支语义、会话目录切换语义） | `docs/worktrees-research.md`、`docs/worktree-isolation.md` | 未依赖该实验包（不挂载、不调用 `ctx.worktrees`） |
 | `kaankimyager/antigravity-xteam`、`toonight/get-shit-done-for-antigravity` | 独占文件所有权、DAG 校验、预算上限 + 人工门、规范/计划/进度文档分离 | `src/kernel/teamwork.mjs`（`validateMilestones`、预算）、`src/prompts/roles.js` | 配额感知多模型池、0-Token Static Gate、原子提交、`gsd-verifier` 流程 |
 
-整体状态与逐部分来源见 [architecture.md](architecture.md)。
+整体状态与逐部分来源见 [architecture.md](../architecture.md)。

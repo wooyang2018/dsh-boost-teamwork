@@ -1,6 +1,6 @@
-# 官方 Antigravity 同步记录（2026-12-29）
+# 官方 Antigravity 同步记录（2026-12-29，归档）
 
-> 2026-12-30：基于同一安装（SHA-256 未变）对 Boost / Teamwork 的提示词与流程做了更完整的解析，见 [antigravity-analysis.md](antigravity-analysis.md)；提示词已按该解析重写。
+> **归档文档**：这是 2026-12-29 的官方行为同步快照。2026-12-30 基于同一安装（SHA-256 未变）做了更完整的解析，当前参考见 [antigravity-analysis.md](../antigravity-analysis.md) 与 [architecture.md](../architecture.md)。
 
 - 本机安装：`C:\Users\weyoungli\AppData\Local\Programs\Antigravity`（应用版本 44.9.1）
 - 语言服务器：`resources\bin\language_server.exe`，**256,059,616 字节**，修改时间 2026-12-24 10:21
@@ -20,7 +20,7 @@
 | 团队角色 | 83 个 `teamwork_*` 标识（含 `teamwork_writer`、`teamwork_analyst`、`teamwork_clarifier`、`teamwork_evaluator`、`teamwork_optimizer`、`teamwork_referee`、`teamwork_curator`、`teamwork_bootstrapper`、`teamwork_spec_reviewer`、`teamwork_spec_miner`、`teamwork_analyzer` 等） | 首版不实现全部；保留扩展点 |
 | Swarm 内置 skill 更新 | `native_swarm_sizing` 现要求协调者亲自做小/顺序/紧密耦合工作、验证者配比更弹性；`native_swarm_coordination` 强调 verifier 只报告不修、作者修复后再跑**全量**测试、临时检查脚本用完删除 | 不实现 `/swarm`，仅将其「验证者不改代码」「作者修复后重跑全量」原则合入 Teamwork 门禁提示词 |
 
-## 适配原则（与 `reference-strategy.md` 一致）
+## 适配原则（与当时的参考策略一致）
 
 - 官方原文不入库、不打包；提示词用自有措辞转写行为规则。
 - 只做 Boost + Teamwork 两条主线；不追 83 角色与 Pipeline/Swarm 全量。

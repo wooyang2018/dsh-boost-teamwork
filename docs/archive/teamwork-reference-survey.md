@@ -1,6 +1,6 @@
-# 官方最新提示词核实 + Teamwork 同类项目
+# 官方最新提示词核实 + Teamwork 同类项目（归档）
 
-> **2026-12-30 收敛**：Teamwork 的行为与提示词已按反重力本地实现重写（见 [antigravity-analysis.md](antigravity-analysis.md)）；本文其他项目只作背景调研。
+> **归档文档（2026-12-29 调研）**：Teamwork 的行为与提示词已按反重力本地实现重写，见 [antigravity-analysis.md](../antigravity-analysis.md)；当前架构见 [architecture.md](../architecture.md)。本文其他项目与处理建议只作背景调研。
 
 > 调研时间：2026-12-29。目的：确认 `Rea1Felix/agy-skills` 是否仍代表最新官方定义，并补充 Teamwork 的同类开源实现。
 
@@ -69,6 +69,6 @@
 
 - 已按官方 2.35.x 行为对齐：Succession 阈值 32（并可配置）、Boost 改进轮官方 5 段报告、`teamwork_victory_auditor` 三阶段提示词、`artifactMode: full|minimal` 字段、角色名 `teamwork_*`。
 - 已采纳的工程实践：`teamwork-engine` 的 `amend`、`reviewGate: human|auto`、里程碑人工门、不自动合并；`OpenCode-Team` 的 `cmd + exitCode + stdoutSha256` 证据格式与哈希链；`opencode-teamwork-v2` 的仓库外 worktree 思路与只读强制（改用 DSH `tools.restrict`/`tools.guard`）。
-- Teamwork 隔离最终选择**仅 Git worktree**（自建 `git worktree add`），原复制副本方案已删除，见 [worktree-isolation.md](worktree-isolation.md)。
+- Teamwork 隔离最终选择**仅 Git worktree**（自建 `git worktree add`），原复制副本方案已删除，当前生命周期见 [worktree-isolation.md](../worktree-isolation.md)。
 - 未采纳：83 个 `teamwork_*` 角色、Pipeline/Swarm/Conductor 多拓扑、`teamwork-cost`、SQLite/outbox、配额感知模型池；canary 与树摘要失效也未实现。
-- 当前架构与逐部分来源见 [architecture.md](architecture.md)。
+- 当前架构与逐部分来源见 [architecture.md](../architecture.md)。

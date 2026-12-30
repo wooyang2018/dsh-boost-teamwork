@@ -1,4 +1,6 @@
-# DSH 0.4.0-rc.1 worktrees 调研（只读）
+# DSH 0.4.0-rc.1 worktrees 调研（只读，归档）
+
+> **归档文档（2026-12-29）**：这是对 DSH 实验性 worktrees 服务的当时调研。插件后来决定不依赖该实验包，改用自建 `git worktree add`；当前生命周期见 [worktree-isolation.md](../worktree-isolation.md)，当前架构见 [architecture.md](../architecture.md)。下文“现状”是当时记录。
 
 - 日期：2026-12-29
 - 宿主：DeepSeek Harness 0.4.0-rc.1（安装 `D:\deepseek-harness\resources\app.asar\dsh`）
@@ -29,15 +31,13 @@
    - 子代理的 `cwd` 给到 worktree 路径即可让子代理在独立目录工作，但它与父会话的“进入/会话记录”语义不同（`create` 会切换调用者自身会话）。
    - 我们的 Teamwork 隔离不经过该服务（见下节）；如果今后要让模型工具 `enter_worktree` / `exit_worktree` 在当前仓库可用，才需要在 profile 中挂载该 bundle。
 
-## 本插件现状与建议
+## 当时的实现结论
 
-- **现状（2026-12-29 更新）**：Teamwork 已改为**仅 Git worktree 隔离**（见
-  `docs/worktree-isolation.md`）：`src/host/worktree.js` 用 `git worktree add -b teamwork/<id>`
+- **当时的选择**：Teamwork 改为**仅 Git worktree 隔离**：`src/host/worktree.js` 用 `git worktree add -b teamwork/<id>`
   在 `<仓库父目录>/.teamwork-worktrees/<runId>` 创建独立分支与检出，审批或 `[skip-interview]`
-  首次 drive 时创建，所有 Teamwork 子代理以 worktree 路径为 `cwd` 运行，受保护测试快照也
-  以 worktree 为根。原“复制工作副本”方案（`createProjectWorkspace`）已删除，不再有降级路径。
+  首次推进时创建，所有 Teamwork 子代理以 worktree 路径为 `cwd` 运行。原“复制工作副本”方案已删除。
 - 本插件不依赖 `ctx.worktrees`（DSH 实验包）：自建 `git worktree add` 不切换父会话目录，
   在未挂载实验 bundle 的 profile（如 `bt-e2e`/`web`）中同样可用；代价是合并/清理需人工执行
   （不自动合并、不自动删除 worktree 与分支）。
-- 实机验证：真实模型 `teamwork-00f53bc1` 在临时仓库上成功创建 worktree、orchestrator 在
+- 当时验证：真实模型 `teamwork-00f53bc1` 在临时仓库上成功创建 worktree、orchestrator 在
   worktree 内输出计划、worker 代码改动与门禁裁决均发生在 worktree 分支，源仓库保持干净。

@@ -1,11 +1,11 @@
-# Boost + Teamwork：DSH 双模式编排插件规格
+# Boost + Teamwork：DSH 双模式编排插件规格（归档）
 
-- 状态：已批准（2026-12-29）
+- 状态：已批准（2026-12-29），已归档；当前实现以 [architecture.md](../../architecture.md) 与 [DETAIL.md](../../DETAIL.md) 为准
 - 项目根：`E:\Workspace\Developing\boost-teamwork`（与 `my-trex-skills` 同级）
 - 目标宿主：DeepSeek Harness 0.4.0-rc.1（Windows）
 - 插件包名（暂定）：`dsh-boost-teamwork`
 
-> **实施状态（2026-12-29 晚）**：本规格是批准时的基线。已落地：内核/引擎/驱动循环、受保护测试与三态裁决、`amend`、`reviewGate`、只读硬隔离、Web UI（实机验证）、Boost 真实模型完整闭环；Teamwork 隔离已确定为**仅 Git worktree**（原目录复制方案已删除）。实现现状以 [architecture.md](../architecture.md) 为准，验证见 [real-model-e2e.md](../real-model-e2e.md) 与 [worktree-isolation.md](../worktree-isolation.md)。 **2026-12-30 对齐更新**：Teamwork 已改为官方核心循环——Gate 1 = `teamwork_test_writer`、Gate 2 = reviewer + challenger，全部里程碑通过后直接完成（不另派 Victory Auditor）；`amend`、`reviewGate`、受保护测试/三态裁决、终审预算等本规格早期条款已退役，实际状态以 [architecture.md](../architecture.md) 与 [antigravity-analysis.md](../antigravity-analysis.md) 为准。
+> **归档文档**：本规格是批准时的基线。早期落地过受保护测试与三态裁决、`amend`、`reviewGate` 等机制，它们后来已退役；Teamwork 后来改为官方核心循环（Gate 1 = `teamwork_test_writer`，Gate 2 = reviewer + challenger，全部里程碑通过后跑最终树门禁，再按条件运行 Victory Auditor）。原文保留用于追溯，当前实现以 [architecture.md](../../architecture.md) 与 [DETAIL.md](../../DETAIL.md) 为准；验证见 [verification/real-model-e2e.md](../../verification/real-model-e2e.md)，隔离见 [worktree-isolation.md](../../worktree-isolation.md)，行为依据见 [antigravity-analysis.md](../../antigravity-analysis.md)。
 
 ## 1. 背景与目标
 
