@@ -6,3 +6,6 @@ node_modules/
 .tmp/
 antigravity-extract*
 
+# Local working specs (not part of published docs)
+docs/specs/
+
