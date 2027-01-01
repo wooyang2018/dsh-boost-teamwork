@@ -803,7 +803,9 @@ export async function verifyRegistryInstall(options = {}) {
         if (!isSameOrInside(canonicalWork, canonicalParent)) {
           throw new Error('temporary directory is outside .tmp/release-install');
         }
-        rmSync(canonicalWork, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        // DSH's child process can keep a Windows handle briefly after stop().
+        // Give the OS about five seconds to release it before calling cleanup failed.
+        rmSync(canonicalWork, { recursive: true, force: true, maxRetries: 25, retryDelay: 200 });
         result.cleanup.tempDirectoryRemoved = true;
         addCheck('cleanup', 'pass', 'temporary .tmp/release-install directory removed');
       } catch (error) {
