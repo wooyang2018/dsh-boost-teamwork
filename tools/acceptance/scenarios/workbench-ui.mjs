@@ -678,6 +678,10 @@ export default {
       shots: { summary: boostSummaryShot, attempts: boostAttemptsShot },
     };
     const boostDetailCitation = ctx.record('detail-boost.json', boostDetailDoc);
+    // Leave Attempts open before the same-run action so the post-action snapshot
+    // can prove the disclosure was not reset or remounted.
+    await toggleDisclosure(gateDetail, 'attempts');
+    const boostAttemptsBeforeAccept = await disclosureState(gateDetail, 'attempts');
     const gateDetailBefore = await gateDetail.innerText();
     const gateShotBefore = await captureElement(ctx, panel, 'detail-gate-before-accept.png');
     await gateDetail.getByRole('button', { name: ACCEPT_LABEL }).first().click();
@@ -688,6 +692,19 @@ export default {
       'accepted Boost gate completed with no attention',
     );
     await gateDetail.getByRole('button', { name: ACCEPT_LABEL }).waitFor({ state: 'detached', timeout: 30_000 }).catch(() => {});
+    const boostAttemptsAfterAccept = await disclosureState(gateDetail, 'attempts');
+    const boostAttemptTextAfterAccept = await gateDetail.locator('[data-disclosure="attempts"] [role="region"]').innerText().catch(() => '');
+    const sameRunShot = await captureElement(ctx, panel, 'detail-same-run-state.png');
+    const sameRunDoc = {
+      runId: boostGate,
+      detailRunId: await gateDetail.getAttribute('data-run-id'),
+      attemptsBeforeAccept: boostAttemptsBeforeAccept,
+      attemptsAfterAccept: boostAttemptsAfterAccept,
+      attemptTextVisibleAfterAccept: boostAttemptTextAfterAccept.includes('boost_worker_l0'),
+      productAfter: { state: acceptedView.state, attention: acceptedView.attention },
+      screenshot: sameRunShot,
+    };
+    const sameRunCitation = ctx.record('detail-same-run-state.json', sameRunDoc);
     await backToList(panel);
     const sectionsAfter = await sectionInfo(panel);
     const rowsAfter = await rowInfo(panel);
@@ -910,6 +927,32 @@ export default {
       actual: { productAfter: acceptDoc.productAfter, sections: sectionsAfter, rows: rowsAfter.map(row => ({ id: row.id, status: row.status })) },
       evidence: [acceptCitation, acceptShot, seedCitation],
       status: actionProven && acceptDoc.detailBeforeHadAccept ? 'pass' : 'fail',
+    });
+
+    ctx.check('ui.detail-same-run-snapshot-state', {
+      title: 'An expanded Attempts disclosure stays open when the same run receives an Accept snapshot update',
+      expected: {
+        detailRunId: boostGate,
+        attemptsOpenBeforeAccept: true,
+        attemptsOpenAfterAccept: true,
+        attemptTextVisibleAfterAccept: true,
+        productStateAfter: 'completed',
+        attentionAfter: null,
+      },
+      actual: sameRunDoc,
+      evidence: [sameRunCitation, sameRunShot, acceptCitation],
+      status: sameRunDoc.detailRunId === boostGate
+        && sameRunDoc.attemptsBeforeAccept.present === true
+        && sameRunDoc.attemptsBeforeAccept.open === true
+        && sameRunDoc.attemptsBeforeAccept.ariaExpanded === 'true'
+        && sameRunDoc.attemptsBeforeAccept.contentVisible === true
+        && sameRunDoc.attemptsAfterAccept.present === true
+        && sameRunDoc.attemptsAfterAccept.open === true
+        && sameRunDoc.attemptsAfterAccept.ariaExpanded === 'true'
+        && sameRunDoc.attemptsAfterAccept.contentVisible === true
+        && sameRunDoc.attemptTextVisibleAfterAccept === true
+        && sameRunDoc.productAfter.state === 'completed'
+        && sameRunDoc.productAfter.attention === null ? 'pass' : 'fail',
     });
 
     ctx.check('ui.detail-teamwork-collapse', {
