@@ -7,6 +7,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { randomInt } from 'node:crypto';
 import {
   chmodSync,
   mkdtempSync,
@@ -50,6 +51,28 @@ const tempRoots = [];
 let fixtureServer;
 let fixtureOrigin;
 let fixturePort;
+
+// Port 0 can land on a Chromium-blocked port, which makes a healthy fixture
+// unreachable. Keep the health check's listener in the browser-safe range.
+async function listenOnSafePort(server) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const port = 30000 + randomInt(0, 15000);
+    try {
+      await new Promise((resolve, reject) => {
+        const onError = error => reject(error);
+        server.once('error', onError);
+        server.listen(port, '127.0.0.1', () => {
+          server.off('error', onError);
+          resolve();
+        });
+      });
+      return;
+    } catch (error) {
+      if (error?.code !== 'EADDRINUSE') throw error;
+    }
+  }
+  throw new Error('Could not bind the browser fixture to a safe loopback port.');
+}
 
 function makeTempDir(prefix = 'boost-browser-test-') {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -98,10 +121,7 @@ before(async () => {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     response.end(FIXTURE_HTML);
   });
-  await new Promise((resolve, reject) => {
-    fixtureServer.once('error', reject);
-    fixtureServer.listen(0, '127.0.0.1', resolve);
-  });
+  await listenOnSafePort(fixtureServer);
   const address = fixtureServer.address();
   fixturePort = address.port;
   fixtureOrigin = `http://127.0.0.1:${fixturePort}`;
