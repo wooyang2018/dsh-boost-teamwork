@@ -132,7 +132,7 @@ GitHub Release 的正文来自该段，不再同时保留另一份生成说明�
 标签由本机发布成功后才推送。CI 从标签检出提交：
 
 - 验证标签/版本一致、文档与测试通过。
-- 使用已发布 registry 内容与当前标签源码比较，内容不一致就停止，不再把另一个构建好的包当作同一版本发布。
+- 使用已发布 registry 内容与当前标签源码比较，内容不一致就停止，不再把另一个构建好的包当作同一版本发布。文本文件的 CRLF/LF 差异按换行规范化后比较并列出；二进制与其他字节仍然严格相等。仓库用 `.gitattributes` 让新检出使用 LF，避免 Windows 把 CRLF 打进新 tarball。
 - 取得经过核对的原 tarball，准备版本化资产与稳定名 `dsh-boost-teamwork.tgz`。
 - 从 CHANGELOG 提取正文，创建标签对应的非草稿 GitHub Release；稳定版是 latest，预发布不作为 latest。
 - 已有 Release 的资产与所选 tarball 相同则幂等跳过，不同或无法判断就停止。不覆盖、不删除标签。

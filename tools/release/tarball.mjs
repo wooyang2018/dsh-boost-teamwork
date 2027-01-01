@@ -244,13 +244,39 @@ export function buildContentManifest(entries, options = {}) {
 
 /**
  * Pure content comparison of two inspected tarball entry sets. Returns
- * { ok, differences, local: { digest, fileCount, totalBytes },
- *   remote: { digest, fileCount, totalBytes }, directoriesEqual }.
+ * { ok, differences, lineEndingNormalized, local, remote, directoriesEqual }.
+ * Text files compare after CRLF-to-LF normalization because a Windows and a
+ * Linux checkout of the same commit legitimately differ in line endings.
+ * Binary files, whitespace, and every other byte still compare exactly.
  * Directory entries never cause a content mismatch.
  */
+const TEXT_CONTENT_PATH = /\.(?:cjs|mjs|js|json|md|markdown|txt|ya?ml|svg|html?|css|sh|ps1|toml|xml)$/iu;
+const TEXT_CONTENT_BASENAME = /^(?:LICENSE|LICENCE|NOTICE|CHANGELOG)$/iu;
+
+function isTextContentPath(filePath) {
+  const base = String(filePath).split('/').at(-1) ?? '';
+  return TEXT_CONTENT_PATH.test(base) || TEXT_CONTENT_BASENAME.test(base);
+}
+
+function comparableEntry(entry) {
+  if (entry === null || typeof entry !== 'object' || !isTextContentPath(entry.path)) return entry;
+  if (!Number.isSafeInteger(entry.lfSize) || typeof entry.lfSha256 !== 'string') return entry;
+  return { path: entry.path, size: entry.lfSize, sha256: entry.lfSha256 };
+}
+
 export function compareTarballContents(localEntries, remoteEntries, options = {}) {
-  const local = buildContentManifest(localEntries, { overrides: options.localOverrides ?? {} });
-  const remote = buildContentManifest(remoteEntries, { overrides: options.remoteOverrides ?? {} });
+  const localFiles = Array.isArray(localEntries) ? localEntries : localEntries.files;
+  const remoteFiles = Array.isArray(remoteEntries) ? remoteEntries : remoteEntries.files;
+  const localRawByPath = new Map(localFiles.filter(entry => entry && typeof entry.path === 'string').map(entry => [entry.path, entry]));
+  const remoteRawByPath = new Map(remoteFiles.filter(entry => entry && typeof entry.path === 'string').map(entry => [entry.path, entry]));
+  const localInput = Array.isArray(localEntries)
+    ? { files: localFiles.map(comparableEntry) }
+    : { ...localEntries, files: localFiles.map(comparableEntry) };
+  const remoteInput = Array.isArray(remoteEntries)
+    ? { files: remoteFiles.map(comparableEntry) }
+    : { ...remoteEntries, files: remoteFiles.map(comparableEntry) };
+  const local = buildContentManifest(localInput, { overrides: options.localOverrides ?? {} });
+  const remote = buildContentManifest(remoteInput, { overrides: options.remoteOverrides ?? {} });
   const localByPath = new Map(local.files.map((file) => [file.path, file]));
   const remoteByPath = new Map(remote.files.map((file) => [file.path, file]));
   const differences = [];
@@ -298,9 +324,19 @@ export function compareTarballContents(localEntries, remoteEntries, options = {}
     }
   }
 
+  const lineEndingNormalized = [];
+  for (const file of local.files) {
+    const rawLocal = localRawByPath.get(file.path);
+    const rawRemote = remoteRawByPath.get(file.path);
+    if (!isTextContentPath(file.path) || rawLocal === undefined || rawRemote === undefined) continue;
+    if (rawLocal.sha256 === rawRemote.sha256 && rawLocal.size === rawRemote.size) continue;
+    if (file.sha256 === remoteByPath.get(file.path)?.sha256) lineEndingNormalized.push(file.path);
+  }
+
   return {
     ok: differences.length === 0,
     differences,
+    lineEndingNormalized,
     local: { digest: local.digest, fileCount: local.fileCount, totalBytes: local.totalBytes },
     remote: { digest: remote.digest, fileCount: remote.fileCount, totalBytes: remote.totalBytes },
     directoriesEqual: JSON.stringify(local.directories) === JSON.stringify(remote.directories),
@@ -717,7 +753,10 @@ export async function verifyPublishedTarball(options = {}) {
     message: difference.message,
   }));
   if (comparison.ok) {
-    addCheck('tarball.content', 'pass', `registry tarball content matches local package (content digest ${comparison.local.digest})`);
+    const lineNote = comparison.lineEndingNormalized.length === 0
+      ? ''
+      : `; CRLF/LF-only differences accepted for ${comparison.lineEndingNormalized.length} text file(s)`;
+    addCheck('tarball.content', 'pass', `registry tarball content matches local package (content digest ${comparison.local.digest})${lineNote}`);
   } else {
     addCheck('tarball.content', 'fail', `registry tarball content differs from local package: ${summarizeDifferences(comparison.differences)}`, {
       differences: compactDifferences.slice(0, 20),
@@ -737,6 +776,7 @@ export async function verifyPublishedTarball(options = {}) {
     integrity: lookup.integrity ?? null,
     integrityVerified: integrityResult.present ? integrityResult.ok : null,
     contentDigest: comparison.remote.digest,
+    lineEndingNormalized: comparison.lineEndingNormalized,
   };
   const shared = {
     presence: 'present',
@@ -745,6 +785,7 @@ export async function verifyPublishedTarball(options = {}) {
     comparison: {
       ok: comparison.ok,
       differences: compactDifferences,
+      lineEndingNormalized: comparison.lineEndingNormalized,
       directoriesEqual: comparison.directoriesEqual,
     },
     tarball: tarballSummary,

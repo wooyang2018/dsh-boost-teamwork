@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
 import { PackError } from '../tools/lib/pack.mjs';
-import { sha256Hex } from '../tools/lib/tar.mjs';
+import { inspectTarBuffer, sha256Hex } from '../tools/lib/tar.mjs';
 import {
   checkRegistry,
   classifyNpmViewRun,
@@ -1291,6 +1291,28 @@ test('content comparison ignores gzip bytes, tar metadata, and entry order', asy
   assert.equal(comparison.local.fileCount, 2);
   assert.equal(comparison.remote.fileCount, 2);
   assert.equal(comparison.directoriesEqual, true);
+});
+
+test('content comparison accepts CRLF/LF-only changes in text files, never binary or content changes', () => {
+  const inspect = (path, content) => inspectTarBuffer(buildTar([{ name: path, content }]));
+  const local = inspect('README.md', 'first line\nsecond line\n');
+  const windows = inspect('README.md', 'first line\r\nsecond line\r\n');
+  const equivalent = compareTarballContents(local, windows);
+  assert.equal(equivalent.ok, true);
+  assert.deepEqual(equivalent.lineEndingNormalized, ['README.md']);
+  assert.equal(equivalent.local.digest, equivalent.remote.digest);
+
+  const edited = inspect('README.md', 'first line\nchanged line\n');
+  const changed = compareTarballContents(local, edited);
+  assert.equal(changed.ok, false);
+  assert.deepEqual(changed.lineEndingNormalized, []);
+  assert.notEqual(changed.local.digest, changed.remote.digest);
+
+  const binaryLocal = inspect('asset.bin', Buffer.from([0, 13, 10, 1]));
+  const binaryOther = inspect('asset.bin', Buffer.from([0, 10, 1]));
+  const binary = compareTarballContents(binaryLocal, binaryOther);
+  assert.equal(binary.ok, false);
+  assert.ok(binary.differences.some((difference) => difference.path === 'asset.bin'));
 });
 
 test('canonical package.json entries ignore formatting and key order but detect field changes', () => {

@@ -27,6 +27,18 @@ function sha256Hex(buffer) {
   return createHash('sha256').update(buffer).digest('hex');
 }
 
+function withUnixLineEndings(content) {
+  if (!content.includes(13)) return content;
+  const out = Buffer.allocUnsafe(content.length);
+  let written = 0;
+  for (let index = 0; index < content.length; index += 1) {
+    if (content[index] === 13 && content[index + 1] === 10) continue;
+    out[written] = content[index];
+    written += 1;
+  }
+  return written === content.length ? content : out.subarray(0, written);
+}
+
 function isZeroBlock(block) {
   for (const byte of block) {
     if (byte !== 0) return false;
@@ -336,7 +348,19 @@ function parseTarBufferInternal(buffer) {
     seenPaths.add(entryPath);
 
     if (type === '0' || type === '7') {
-      files.push({ path: entryPath, size: content.length, sha256: sha256Hex(content) });
+      const normalized = withUnixLineEndings(content);
+      const file = {
+        path: entryPath,
+        size: content.length,
+        sha256: sha256Hex(content),
+      };
+      // Comparison-only metadata stays non-enumerable so the public manifest
+      // shape remains { path, size, sha256 }.
+      Object.defineProperties(file, {
+        lfSize: { value: normalized.length, enumerable: false },
+        lfSha256: { value: sha256Hex(normalized), enumerable: false },
+      });
+      files.push(file);
     } else if (type === '5') {
       directories.push(entryPath);
     } else if (type === '2') {
