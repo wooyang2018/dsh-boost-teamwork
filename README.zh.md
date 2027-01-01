@@ -16,20 +16,16 @@ Boost + Teamwork 是一个 [DeepSeek Harness](https://github.com/deepseek-ai/dee
 3. `/teamwork` 会先访谈你，或让你在原生 Action Card 上批准规格草案。
 4. 通过输入框上方的运行指针查看当前讨论，或打开侧栏 **Boost + Teamwork** 运行工作台；Teamwork 完成后用运行详情/卡片上的动作合并或清理 worktree。
 
-![Teamwork 批准卡片与运行条](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/action-card-before.png)
+![Teamwork 批准卡片与运行指针](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/market-action-card-before.png)
 
 ## 安装
 
 需要 `engines.dsh` 兼容 `>=0.4.0-rc.1 <0.4.1` 的 DeepSeek Harness（在 `0.4.0-rc.2` 上开发与验证）。插件没有 npm 运行时依赖，也不需要构建。`/teamwork` 还要求有效的 Git 仓库；两个命令都需要已配置的模型 provider。
 
-### 从 dsh-market 安装
-
-在 DSH Desktop 中打开 dsh-market，搜索 **Boost + Teamwork** 并安装。
-
 ### 从 DSH 插件界面或 CLI 安装
 
-- DSH Desktop 中打开 **Plugins → Add plugin**，输入 `dsh-boost-teamwork`（刚发布时可写精确版本 `dsh-boost-teamwork@0.0.1`）。
-- 使用 DSH CLI：`dsh plugin --profile web add dsh-boost-teamwork@0.0.1`（把 `web` 换成你的 profile 名；显式写版本可避开 pnpm 对 24 小时内新发布版本的延迟选择）。
+- DSH Desktop 中打开 **Plugins → Add plugin**，输入 `dsh-boost-teamwork`（刚发布时可写精确版本 `dsh-boost-teamwork@0.1.1`）。
+- 使用 DSH CLI：`dsh plugin --profile web add dsh-boost-teamwork@0.1.1`（把 `web` 换成你的 profile 名；显式写版本可避开 pnpm 对 24 小时内新发布版本的延迟选择）。
 - 从 GitHub Release tarball 安装：退出 DSH Desktop 后，把 `https://github.com/wooyang2018/dsh-boost-teamwork/releases/latest/download/dsh-boost-teamwork.tgz` 用 `dsh plugin --profile <profile> add <tarball>` 添加。Windows 本地 tarball 脚本与 EPERM 说明见 [installation.md](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/docs/installation.md)。
 
 ### 从源码本地打包
@@ -37,7 +33,7 @@ Boost + Teamwork 是一个 [DeepSeek Harness](https://github.com/deepseek-ai/dee
 ```powershell
 pnpm pack --pack-destination "$env:USERPROFILE\.dsh\boost-teamwork-dist"
 # Windows 上先完全退出 DSH Desktop
-dsh plugin --profile <profile> add "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.0.1.tgz"
+dsh plugin --profile <profile> add "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.1.tgz"
 ```
 
 ## 功能
@@ -70,21 +66,25 @@ dsh plugin --profile <profile> add "$env:USERPROFILE\.dsh\boost-teamwork-dist\ds
 
 ## 截图
 
-批准卡片与运行条（真实模型运行，DSH `0.4.0-rc.2`）：
+工作台中的受控示例运行，展示严格互斥的**待我处理 / 进行中 / 已结束**分组（隔离 DSH `0.4.0-rc.2`）：
 
-![等待批准的 Teamwork 草案](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/action-card-before.png)
+![Boost + Teamwork 工作台](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/market-workbench.png)
 
-用户点击批准后：
+隔离浏览器验收中的批准卡片与单行运行指针：
 
-![批准后开始运行的 Teamwork](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/action-card-after.png)
+![等待批准的 Teamwork 草案](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/market-action-card-before.png)
 
-Teamwork 完成且最终树门禁通过：
+在该隔离运行中点击批准后：
 
-![Teamwork 运行完成](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/teamwork-complete.png)
+![批准后开始运行的 Teamwork](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/market-action-card-after.png)
 
-Boost 完成并通过独立复核：
+脚本模型验收运行中的 Teamwork 完成状态与最终树门禁：
 
-![Boost 运行完成](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/boost-complete.png)
+![Teamwork 运行完成](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/market-teamwork-complete.png)
+
+确定性工作台示例中的 Boost 完成状态：
+
+![Boost 运行完成](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/market-boost-complete.png)
 
 ## 说明与限制
 

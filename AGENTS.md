@@ -46,6 +46,8 @@ Run `node --check src/client/client.js` when the client bundle changes. This rep
 
 `pnpm pack:verify` packs into `.tmp/` and verifies the archive rather than leaving a tarball in the checkout. `pnpm check:compat` checks one installed DSH version read-only, and `pnpm acceptance -- --scenario <id>` runs a real-DSH/browser scenario when its environment is available. Use `tools/install/install-desktop.ps1` only after DSH Desktop has exited. Follow [docs/installation.md](docs/installation.md); never install into a running Desktop profile by hand.
 
+Release commands are separate from verification. Publishing npm runs only from the maintainer's machine via `pnpm release:publish:tag` after `docs/releasing.md` requirements are met; tags trigger CI only to verify the registry package and create GitHub Release assets. Never add npm publish or credentials to ordinary tests or CI.
+
 ## Verification layers
 
 Prefer the highest layer that can prove the behavior, and work down only when it cannot.

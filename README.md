@@ -16,20 +16,16 @@ The plugin is conversation-first: a compact run pointer above the composer, nati
 3. For `/teamwork`, answer the interview or approve the spec draft on the native Action Card.
 4. Follow the run pointer above the composer or open the **Boost + Teamwork** sidebar workbench. After a Teamwork run completes, use the actions in its run detail or Action Card to merge or clean up the worktree.
 
-![Teamwork approval Action Card and run bar](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/action-card-before.png)
+![Teamwork approval Action Card and run pointer](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/market-action-card-before.png)
 
 ## Install
 
 Requires DeepSeek Harness with `engines.dsh` compatibility `>=0.4.0-rc.1 <0.4.1` (developed and verified on `0.4.0-rc.2`). The plugin has no npm runtime dependencies and no build step. `/teamwork` additionally requires a valid Git repository; both commands need a configured model provider.
 
-### From dsh-market
-
-Open dsh-market in DSH Desktop, search for **Boost + Teamwork**, and install it.
-
 ### From the DSH plugin UI or CLI
 
-- In DSH Desktop, open **Plugins → Add plugin** and enter `dsh-boost-teamwork` (or the exact `dsh-boost-teamwork@0.0.1` right after a release).
-- With the DSH CLI: `dsh plugin --profile web add dsh-boost-teamwork@0.0.1`. Replace `web` with your profile name. An explicit version avoids pnpm's minimum-release-age delay for an npm version published within the last 24 hours.
+- In DSH Desktop, open **Plugins → Add plugin** and enter `dsh-boost-teamwork` (or the exact `dsh-boost-teamwork@0.1.1` right after a release).
+- With the DSH CLI: `dsh plugin --profile web add dsh-boost-teamwork@0.1.1`. Replace `web` with your profile name. An explicit version avoids pnpm's minimum-release-age delay for an npm version published within the last 24 hours.
 - From the GitHub Release tarball: add `https://github.com/wooyang2018/dsh-boost-teamwork/releases/latest/download/dsh-boost-teamwork.tgz` with `dsh plugin --profile <profile> add <tarball>` after quitting DSH Desktop. See [installation.md](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/docs/installation.md) for the Windows tarball helper and EPERM notes.
 
 ### Local build from source
@@ -37,7 +33,7 @@ Open dsh-market in DSH Desktop, search for **Boost + Teamwork**, and install it.
 ```powershell
 pnpm pack --pack-destination "$env:USERPROFILE\.dsh\boost-teamwork-dist"
 # quit DSH Desktop first on Windows
-dsh plugin --profile <profile> add "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.0.1.tgz"
+dsh plugin --profile <profile> add "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.1.tgz"
 ```
 
 ## Features
@@ -70,21 +66,25 @@ dsh plugin --profile <profile> add "$env:USERPROFILE\.dsh\boost-teamwork-dist\ds
 
 ## Screenshots
 
-Approval card and run bar (real model run, DSH `0.4.0-rc.2`):
+The workbench with controlled sample runs, showing mutually exclusive **Needs you / Running / Finished** groups (isolated DSH `0.4.0-rc.2`):
 
-![Teamwork draft waiting for approval](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/action-card-before.png)
+![Boost + Teamwork workbench](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/market-workbench.png)
 
-After the user approves the Action Card:
+Approval card and single-line run pointer in an isolated browser verification run:
 
-![Teamwork run starting after approval](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/action-card-after.png)
+![Teamwork draft waiting for approval](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/market-action-card-before.png)
 
-Teamwork completed with final-tree gates passing:
+After the user approves the Action Card in that isolated run:
 
-![Teamwork run completed](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/teamwork-complete.png)
+![Teamwork run starting after approval](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/market-action-card-after.png)
 
-Boost completed and independently verified:
+Teamwork completed with final-tree gates passing in the scripted acceptance run:
 
-![Boost run completed](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/boost-complete.png)
+![Teamwork run completed](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/market-teamwork-complete.png)
+
+Boost completed in a deterministic workbench sample:
+
+![Boost run completed](https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/docs/screenshots/market-boost-complete.png)
 
 ## Limitations and notes
 

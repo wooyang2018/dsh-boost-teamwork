@@ -1,6 +1,6 @@
 param(
   [string]$Profile = 'desktop',
-  [string]$Tarball = (Join-Path $env:USERPROFILE '.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.0.1.tgz'),
+  [string]$Tarball = (Join-Path $env:USERPROFILE '.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.1.tgz'),
   [string]$DshCli = $env:DSH_CLI,
   [string]$DshHome = (Join-Path $env:USERPROFILE '.dsh')
 )

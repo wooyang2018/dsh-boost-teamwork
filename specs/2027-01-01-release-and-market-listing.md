@@ -62,7 +62,7 @@
 | R8 | GitHub Release 不在 CI 重新写 npm | 标签工作流只核对注册表内容、提取 CHANGELOG、发布版本化与稳定别名资产 |
 | R9 | 市场检查能区分已收录、缺失与未知 | 模拟官方目录、缺失与网络错误；真实查询必须报告当前缺席，合并后报告已收录 |
 | R10 | 市场入口与发布资产一致 | 目录条目使用仓库地址、`workflow` 分类、GitHub 托管图标与 `releases/latest/download/dsh-boost-teamwork.tgz`；该 URL 在 `0.1.1` 返回与 npm 相同的 tarball |
-| R11 | 市场素材对应当前 UI | 重拍四张现有截图并增加工作台截图，`screenshots.json` 列出一至八张真实存在的位图 |
+| R11 | 市场素材对应当前 UI 且不篡改验证证据 | 新建五张 `market-*.png` 展示当前界面与工作台，`screenshots.json` 列出一至八张真实存在的位图，历史验证记录引用的旧文件保持不变 |
 | R12 | 未收录前不虚假宣传 | 目录合并前 README/安装文档不写可直接从 dsh-market 安装；合并并验证后才恢复 |
 
 ## 5. 设计
@@ -171,9 +171,9 @@ PR 合并后：
 
 ### 5.8 市场截图
 
-重拍 `action-card-before.png`、`action-card-after.png`、`boost-complete.png`、`teamwork-complete.png`，并增加一张展示新工作台分组与单行运行指针的 `workbench-attention.png`。全部来自隔离 DSH 与真实浏览器的受控状态，不出现账号、令牌、本机用户名或私人工作区名称。
+新增五张商店截图：`market-workbench.png`、`market-action-card-before.png`、`market-action-card-after.png`、`market-teamwork-complete.png`、`market-boost-complete.png`。其中工作台图片展示三个互斥分组与被动列表行；单行运行指针出现在真实对话截图里，因为工作台与对话在 DSH 中是互斥主视图，不为截图拼接不存在的布局。全部来自隔离 DSH 与真实浏览器的受控状态，不出现账号、令牌、本机用户名或私人工作区名称。
 
-`screenshots.json` 指向这五张最终图片，保持相对路径。预检只验证清单和文件；画面是否代表当前 UI 由真实浏览器验收和发布前复核证明，不能用一个存在性测试冒充视觉正确。
+`screenshots.json` 指向这五张市场图片，保持相对路径。`action-card-before.png`、`action-card-after.png`、`boost-complete.png`、`teamwork-complete.png` 仍是历史验证记录引用的证据，不覆盖它们。预检只验证清单和文件；画面是否代表当前 UI 由真实浏览器验收和发布前复核证明，不能用一个存在性测试冒充视觉正确。
 
 ### 5.9 文档与版本
 

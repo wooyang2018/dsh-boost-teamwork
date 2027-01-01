@@ -1,15 +1,14 @@
 # 安装到 DSH Desktop
 
-本页说明如何把插件安装到 DSH profile：优先使用 dsh-market、npm 或 GitHub Release tarball；也说明如何把当前仓库打包成不可变 tarball，再用 DSH 自带 CLI 安装。背景和 Windows EPERM 原因见 [installation-notes.md](installation-notes.md)。
+本页说明如何把插件安装到 DSH profile：从 npm 插件界面、CLI 或 GitHub Release tarball 安装；也说明如何把当前仓库打包成不可变 tarball，再用 DSH 自带 CLI 安装。背景和 Windows EPERM 原因见 [installation-notes.md](installation-notes.md)。
 
-## 从 dsh-market、npm 或 GitHub Release 安装（推荐）
+## 从 npm 或 GitHub Release 安装（推荐）
 
-- **dsh-market**：在 DSH Desktop 中打开 dsh-market，搜索 **Boost + Teamwork** 并安装。
-- **DSH Desktop 插件界面**：打开 **Plugins → Add plugin**，输入 `dsh-boost-teamwork`；刚发布时可输入精确版本 `dsh-boost-teamwork@0.0.1`。
+- **DSH Desktop 插件界面**：打开 **Plugins → Add plugin**，输入 `dsh-boost-teamwork`；刚发布时可输入精确版本 `dsh-boost-teamwork@0.1.1`。
 - **DSH CLI（npm）**：先完全退出 DSH Desktop，再执行：
 
   ```powershell
-  dsh plugin --profile web add dsh-boost-teamwork@0.0.1
+  dsh plugin --profile web add dsh-boost-teamwork@0.1.1
   ```
 
   把 `web` 换成目标 profile 名。显式写版本可避开 pnpm 对 24 小时内新发布版本的延迟选择。
@@ -31,7 +30,7 @@
 | 参数 | 默认值 |
 |---|---|
 | `Profile` | `desktop` |
-| `Tarball` | `%USERPROFILE%\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.0.1.tgz` |
+| `Tarball` | `%USERPROFILE%\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.1.tgz` |
 | `DshCli` | `$env:DSH_CLI`；未设置时取 `PATH` 上的 `dsh` |
 | `DshHome` | `%USERPROFILE%\.dsh` |
 
@@ -55,7 +54,7 @@
 
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\install\install-desktop.ps1 `
-     -Tarball "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.0.1.tgz" `
+     -Tarball "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.1.tgz" `
      -DshCli "<DSH 安装目录>\resources\runtime\cli\bin\dsh.cmd"
    ```
 
@@ -74,7 +73,7 @@ $cli = "$env:DSH_CLI"   # 或指向 <DSH 安装目录>\resources\runtime\cli\bin
 # 仅当 node_modules\dsh-boost-teamwork 仍是旧 link 连接时执行。
 cmd /c rmdir "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-boost-teamwork"
 
-& $cli plugin --profile desktop add "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.0.1.tgz"
+& $cli plugin --profile desktop add "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.1.tgz"
 ```
 
 从 `link:` 迁移时，`pnpm remove` 可能不删除旧 Junction，`add` 会因 rename 失败而报 EPERM。只删除确认是 Junction 或符号链接的 `node_modules\dsh-boost-teamwork`，不要删除指向的仓库目录。

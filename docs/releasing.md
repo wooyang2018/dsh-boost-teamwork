@@ -1,54 +1,104 @@
 # 发布新版本
 
-本页给维护者使用，说明怎样从源码检出发布 npm 包和 GitHub Release，以及失败后什么时候可以继续、什么时候必须停止。工具入口见 [tools/README.md](../tools/README.md)；安装方式见 [installation.md](installation.md)。发布不是普通测试的一部分，任何检查命令都不会自动升版本、提交、打标签、推送或发布。
+本页给维护者使用，说明怎样发布 npm 包、生成 GitHub Release，以及怎样向 dsh-market 的目录投稿。工具入口见 [tools/README.md](../tools/README.md)，安装方式见 [installation.md](installation.md)。普通测试、日常检查和打包都不会发布版本；向 npm 写入和推送标签只发生在维护者显式运行发布命令时。
 
-## 发布前要确定什么
+## 发布顺序与所有权
 
-版本只记录在 [package.json](../package.json) 的 `version`，并由维护者手动修改、提交和打标签；宿主运行时常量 `VERSION` 必须与它一致，预检会拒绝不一致的提交。标签使用 `vX.Y.Z` 或预发布形式 `vX.Y.Z-...`，且必须指向包含该版本的提交。
+npm 只由维护者的本机命令写入。CI 不持有 npm 凭据，也不使用 trusted publishing：npm 版本、tarball 和隔离 DSH 安装都验证通过之后，才创建公开标签；标签触发的 GitHub Actions 只核对同一个 npm 版本并创建 GitHub Release。
 
-稳定版发布到 npm 的 `latest` 标签。预发布版本必须明确使用非 `latest` 的 dist-tag，工具不会替维护者选择。未提交改动、未提交文件、标签与版本不一致都不能进入发布。已发布的版本不可覆盖；需要修正内容时发布新版本，不删除或重打已公开的标签。
+这样，GitHub runner 排队或失败不会让 npm 进入一半状态。反过来，npm 已经接受但尚未验证的版本也绝不获得标签。已发布版本不可覆盖；需要修正时发布更高的补丁版本，不删除或重打标签。
 
-## 本地先检查什么
+版本只记录在 [package.json](../package.json) 的 `version`，由维护者手动修改并提交。宿主常量 `VERSION`、两个 README、安装文档和安装脚本中的精确版本引用必须同时更新，预检会拒绝不一致。候选版本必须高于注册表上所有已发布版本，而不只是高于 `latest`；因此曾发布过的版本号不能再次使用。
 
-从干净检出运行：
+## 先准备版本与发布说明
+
+发布说明的唯一来源是根目录 [CHANGELOG.md](../CHANGELOG.md)。在文件顶部写入非空且标题精确为 `## X.Y.Z` 的段落；上面不能还留有 `## Unreleased`。GitHub Release 正文直接取这一段，不另生成一套说明。
+
+准备完成后：
+
+1. 只提交发布相关改动，确认工作树干净。
+2. 把版本提交推到 `origin/main`。预检要求 `HEAD` 已经在远端 `main` 的历史中；工具不替维护者提交或推进主分支。
+
+## 本地检查
+
+先在干净提交上运行候选版本预检：
 
 ```powershell
 pnpm install --frozen-lockfile
-pnpm check
-pnpm pack:verify
-node tools/release/preflight.mjs --tag vX.Y.Z --dist-tag latest
+pnpm release:preflight -- --tag vX.Y.Z --dist-tag latest
 ```
 
-预检检查版本、标签、宿主常量、dist-tag、Git 状态、文档、测试，并重新打包和核对白名单。`--json` 输出结构化结果；退出码 `0` 是检查通过，`1` 是产品、版本或工作树不符合发布条件，`2` 是所需工具或环境不可用。失败时不要用跳过参数掩盖错误；`--skip-tests` 只在另一个任务已完整运行检查和测试后使用。
+预检包括：版本、标签与 dist-tag；CHANGELOG 顶部版本段；README、安装文档和安装脚本的版本引用；本地与远端标签占用；精确版本是否已发布；候选版本是否高于所有已发布版本；Git 状态与提交可达性；文档、测试、打包白名单；以及市场图标和截图清单。
 
-registry 查询和已发布文件核对单独运行，不修改注册表：
+退出码 `0` 是候选可以发布，`1` 是产品、版本、文档或仓库条件不符合，`2` 是工具、网络或远端环境无法回答。注册表或远端查询失败不能被当作“版本不存在”。`--skip-tests` 只用于另一个任务已经完整运行检查的情况，不会跳过版本、打包或发布说明检查。
+
+## 发布、验证与标签
+
+正式发布使用本机 npm 认证：
 
 ```powershell
-node tools/release/check-registry.mjs --version X.Y.Z --json
-node tools/release/check-tarball.mjs --version X.Y.Z --tag vX.Y.Z --json
+# 只显示计划与检查结果，不写 npm、不推送标签，也不需要 npm 写凭据
+pnpm release:publish:dry
+
+# 发布并验证；成功后创建并推送版本标签
+pnpm release:publish:tag
 ```
 
-`check-registry` 只有注册表明确回答精确版本不存在才是 `absent`。版本已存在且 tarball 可读仍是 `present`，并不表示可以再次发布；网络、权限、超时和异常回答都是未知，必须停止。退出码 `1` 表示元数据存在但 tarball 不可读，这也不能靠重新发布解决。
+也可以直接运行底层命令传入 `--tag`、`--dist-tag`、`--push-tag` 或 `--json`。发布命令按当前版本分三种情况处理：
 
-`check-tarball` 下载已发布 tarball，与当前源码打包结果比较文件内容并核对完整性。它返回 `match` 才允许跳过 npm 发布并继续 GitHub 发布去向。`package.json` 可以因为打包器重排键而不同，除此之外文件必须逐字节一致；Windows 检出的行尾不能当成 Linux 发布产物，比较应在同一 LF 源码快照上做。
+- **尚未发布**：通过候选预检，生成唯一 tarball，发布精确文件，然后等待验证。稳定版使用 `latest`；预发布必须显式使用非 `latest` 的 dist-tag。
+- **已经发布且内容一致**：跳过 npm 写入，继续下载、隔离安装和标签步骤。这是中断后的安全恢复，不会重发同一版本。
+- **已存在但内容不同、tarball 不可读，或发布前状态未知**：立即停止，不覆盖，也不创建标签。
 
-## 工作流怎样写入外部系统
+发布凭据可以来自本机 npm 的既有登录，也可以由进程环境提供 `NPM_TOKEN`。工具不把令牌写入任何配置文件、命令参数或日志。无人值守发布需要支持绕过交互式二次验证的发布凭据；工具不接收命令行一次性验证码。令牌被拒绝或需要人工交互时按认证失败处理。
 
-[发布工作流](../.github/workflows/release.yml) 支持版本标签触发，也支持手动触发并指定已存在的标签和 dist-tag。构建任务只读，完成预检后把唯一一份 tarball 传为工作流产物；发布任务不再重新打包，也不使用发布前临时构建的另一个文件。
+npm 接受上传后，工具以十分钟为上限等待两个独立阶段：版本元数据可读，以及 tarball 可下载。只有元数据已经出现但下载暂时不可读、或瞬时网络异常才继续等待；明确版本不同、内容不匹配、完整性错误或无效归档立即失败。下载后核对文件内容与完整性，再在全新隔离 home/profile 中安装精确版本、启动 DSH Web 并确认插件状态接口返回该版本。没有真实 DSH CLI 是未完成验证，不是通过。
 
-真正写 npm 和创建 GitHub Release 的任务必须经过仓库环境 `release` 的审批，并且只有该任务获得写入内容和 OIDC 身份令牌的权限。维护者需要在仓库设置中为 `release` 配置审批规则，并在 npmjs.com 为该仓库的 `release.yml` 工作流和环境注册 trusted publisher。首次发布可在 npm 包尚不存在时由维护者手工完成，之后才具备受信任发布关系；这里不提供长期 npm 令牌或一次性验证码参数，也不把它们写进文件。
+只有验证全部成功，且命令带 `--push-tag`（或使用 `release:publish:tag`）时，工具才创建并推送版本标签；默认不写 Git 标签或分支。标签已存在且指向同一候选提交时视为已经完成，指向别处则停止，绝不移动或删除标签。
 
-发布任务在写入前重新查询注册表。只有确认版本不存在才调用 npm 发布已验证的 tarball，并声明 `latest` 或指定的 dist-tag；随后有界轮询，直到元数据可读、tarball 可下载、完整性和文件内容都匹配。轮询无权把明确的内容不一致当作传播延迟继续等待。确认后，GitHub Release 上传与 npm 相同字节的产物及固定名称别名，并再次下载核对哈希。
+若 npm 已接受但十分钟内仍无法完成传播或安装验证，命令返回独立的非零结果“已发布但未验证”，不推送标签。该版本已不可变，修复原因后准备更高的补丁版本，不重新发布原版本。
 
-若 npm 已是同一版本且内容匹配，任务跳过 npm，从注册表取得原始 tarball 作为 GitHub 资产，继续未完成的发布。若已有内容不同、tarball 不可读或注册表状态未知，任务停止，不覆盖、不重发。GitHub Release 已存在时先比较资产：相同则跳过，不同或无法判断则留给维护者，不盲目覆盖。运行失败不会自动删除标签、撤销发布或把旧版本回滚。
+## 标签之后会发生什么
 
-## 发布后还要证明什么
+[发布工作流](../.github/workflows/release.yml) 在版本标签出现后运行，只获得 `contents: write`，没有 npm 发布、OIDC 身份令牌或受保护环境权限。它：
 
-自动验证证明注册表能提供文件、内容与源码一致。`tools/release/verify-registry-install.mjs` 再在需要 DSH 的本机验证安装层：
+1. 检出准确标签，确认 `HEAD`、标签和包版本一致，运行文档与测试。
+2. 用 `check-tarball` 核对 npm 上该版本与标签源码逐文件一致。
+3. 用 `release-notes` 从 CHANGELOG 提取版本正文。
+4. 取得已经发布的那份 registry tarball，上传版本化文件和稳定别名 `dsh-boost-teamwork.tgz`，并核对哈希。
+5. 创建非草稿 Release；稳定版设为最新，预发布不设为最新。已有资产的哈希一致时安全跳过，不同或无法判断时停止，不覆盖资产、不移动标签。
+
+工作流排队或失败不会写入 npm；npm 与标签已经分别验证，只需重新运行 Release 工作流或处理 GitHub 资产。`--skip-tests` 和 CI 的检查不会替代本机发布验证。
+
+## 发布后检查
+
+本机结果应确认 npm 主注册表可下载、tarball 内容与发布提交一致，隔离 DSH 安装验证通过，标签及 GitHub Release 都已出现。随后检查消费者实际会经过的镜像；镜像同步可能滞后，不把它当作 npm 发布失败，但在向市场投稿前必须单独确认。
+
+pnpm 对发布时间不足 24 小时的版本有最小年龄规则，立即执行不带版本的安装可能暂时选到较旧版本。新发布期应使用精确版本验证；24 小时后再单独检查不带版本的安装。这属于包管理器延迟，不是插件加载失败。
+
+## 收录到 dsh-market
+
+dsh-market 应用读取的是 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin) 精选目录，不是 GitHub topic 或 npm 包本身。上架需要向上游提交一个只新增一项的 YAML 文件；目录合并后站点与 dsh-market 自动同步。完整字段规则以该仓库的贡献指南为准。
+
+本项目目标文件为 `data/plugins/wooyang2018__dsh-boost-teamwork.yml`：
+
+```yaml
+url: https://github.com/wooyang2018/dsh-boost-teamwork
+name: wooyang2018/dsh-boost-teamwork
+category: workflow
+description:
+  en: "Adds /boost reasoning iterations and /teamwork multi-agent runs with isolated Git worktrees, native approval cards, and evidence-checked gates."
+  zh: "提供 /boost 迭代推理与 /teamwork 多智能体长任务编排，使用独立 Git worktree、原生审批卡片和证据校验门禁。"
+icon: https://raw.githubusercontent.com/wooyang2018/dsh-boost-teamwork/main/icon-180.png
+tarball: https://github.com/wooyang2018/dsh-boost-teamwork/releases/latest/download/dsh-boost-teamwork.tgz
+```
+
+投稿前先用只读检查确认目录状态、npm 版本关联和本地素材：
 
 ```powershell
-$env:DSH_CLI = '<DSH CLI 路径>'
-node tools/release/verify-registry-install.mjs --version X.Y.Z
+pnpm release:market-check
 ```
 
-它下载精确版本的 registry tarball，核对内容后用全新隔离 home 和专用 profile 通过 DSH CLI 安装，启动回环 Web 并确认插件状态接口可用，然后关闭服务。它不接触主 profile，不在托管 CI 中伪装有 DSH；没有 CLI 时报告环境不满足。真实安装验证失败或尚未运行时，发布说明不得声称该版本已在 DSH 中验证。真实模型和完整用户流程仍需各自的验证记录，脚本模型场景不能代替它们。
+它区分 `listed`、`missing` 和 `unknown`；只有 `listed` 才证明已被收录，查询成功但没有条目是缺失，网络或格式异常是无法判断。投稿 PR 只新增上述文件，不修改上游生成的 README。PR 合并前，README 和安装文档不能声称已经可以从 dsh-market 安装；合并后先查询官方目录，并在隔离 DSH 的 dsh-market 中实际搜索和安装目标版本，确认后才恢复安装说明与徽章。
+
+市场截图在仓库根 [screenshots.json](../screenshots.json) 中声明，由目录读取。界面可见变化后重拍并验收真实画面，不把文件存在性当成截图仍然准确的证明。截图只来自隔离环境和受控示例数据，不含账号、令牌、本机用户名或私人工作区。

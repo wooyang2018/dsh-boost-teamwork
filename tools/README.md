@@ -13,7 +13,7 @@
 | `checks/check-dsh-compat.mjs` | 按站点表只读核对已安装 DSH 的清单、宿主与客户端契约 | 可读取的 DSH 安装；只证明当前版本 |
 | `pack/verify-pack.mjs` | 独立读取 tarball，检查路径/链接安全、`files` 白名单并输出逐文件 SHA-256 | `pnpm`（检查 tarball 本身时需要）；不需要网络 |
 | `acceptance/` | 真实浏览器与脚本模型的验收 runner、证据/判定核心、驱动和场景 | Node 24、系统 Chromium、Playwright core 开发依赖、DSH CLI |
-| `release/` | 发布预检、registry 三态查询与已发布 tarball 内容核对 | `pnpm`、`npm`、Git；只有显式运行才访问 registry |
+| `release/` | 发布预检、本机 npm 发布与传播验证、CHANGELOG 发布说明、registry 三态与内容核对、隔离安装验证、dsh-market 目录检查 | `pnpm`、`npm`、Git、发布凭据与 DSH CLI；普通检查不发布 |
 | `lib/` | 各工具共用的路径、参数、入口、文档与归档读取辅助（部分结构借鉴 `dsh-waypoint/scripts/lib`，MIT） | 无 |
 | `check-docs.mjs` | 文档门禁：链接与锚点、显式索引、标题层级、命名、行号/私有成员引用与 locale detail 路径 | 无 |
 
@@ -43,6 +43,14 @@ pnpm check:compat
 
 # 需要真实 DSH/本机 Chrome 的脚本模型冒烟场景
 pnpm acceptance -- --scenario scripted-model-smoke
+
+# 只读发布预检与市场目录检查
+pnpm release:preflight -- --tag vX.Y.Z --dist-tag latest
+pnpm release:market-check
+
+# 本机发布 npm，验证后推送标签；dry 不写外部系统
+pnpm release:publish:dry
+pnpm release:publish:tag
 ```
 
 `verify/README.md` 有沙箱、seed 与故障代理的参数说明。`acceptance/README.md` 记录场景如何声明模型类别、运行检查并校验证据。维护者发布步骤见 [docs/releasing.md](../docs/releasing.md)。
@@ -55,5 +63,5 @@ pnpm acceptance -- --scenario scripted-model-smoke
 - **专有材料**：Antigravity 原始提取文本属于第三方专有内容，只允许落在 `.tmp/` 或 `--out` 指定的本地路径，绝不提交。
 - **不是验收证据**：种子/故障注入只用于 UI、SSE、语言包、刷新恢复等确定性检查；`seed-run.mjs` 生成的状态**不能**当作真实模型 Action Card 或完整 run 的证据。真实模型 E2E 记录见 [docs/verification/real-model.md](../docs/verification/real-model.md)。
 - **隔离**：不要对日常 `~/.dsh` 运行 seed、沙箱或故障代理；沙箱拒绝主 home，产物留在 `.tmp/`。带 token 的启动地址只供运行时使用，不写入日志或证据。
-- **发布不混入检查**：registry 查询只读；真实发布由受保护的工作流环境和维护者明确触发，普通测试不会发布、打标签或推送。
+- **发布不混入检查**：普通测试与只读检查不会发布、打标签或推送。npm 只由维护者显式运行本机发布命令写入；标签出现后 CI 只核对 npm 产物并创建 GitHub Release。凭据只经进程环境传递，不写入日志、参数或配置文件。
 - **不随包发布**：新增工具时不要把它加进 `package.json` 的 `files`；插件运行时也不需要 `tools/`。

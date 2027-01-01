@@ -1,8 +1,8 @@
 # 截图索引
 
-本目录保存验证记录引用的截图。截图只证明截图当时的页面状态，不是当前界面快照。
+本目录同时保存已归档的验证证据和当前商店展示截图。两类文件不能互相替代。
 
-## 当前验证截图
+## 验证记录截图
 
 2026-12-30，DSH `0.4.0-rc.2`，真实 Chromium 隔离环境：
 
@@ -21,3 +21,17 @@
 | [runbar-discovery.png](runbar-discovery.png) | 无命令行且未打开面板时，刷新后由运行条发现已有 run |
 
 这些截图只用于 [ui-interaction.md](../verification/ui-interaction.md) 与 [real-model.md](../verification/real-model.md) 记录的验证结论。截图已裁掉侧栏账号区域；真实模型截图 Environment 面板中的本机工作区绝对路径已遮除。
+
+## 商店展示截图
+
+2027-01-01，隔离 DSH `0.4.0-rc.2` 与真实 Chromium；[screenshots.json](../../screenshots.json) 按商店顺序列出这五个文件：
+
+| 文件 | 内容 | 状态来源 |
+|---|---|---|
+| [market-workbench.png](market-workbench.png) | 工作台三个互斥分组与被动列表行 | 确定性种子状态 |
+| [market-action-card-before.png](market-action-card-before.png) | 原生批准卡片与单行运行指针，只有 `View` | 回环脚本模型验收 |
+| [market-action-card-after.png](market-action-card-after.png) | 浏览器点击批准后的卡片与运行指针 | 回环脚本模型验收 |
+| [market-teamwork-complete.png](market-teamwork-complete.png) | Teamwork 完成与最终树门禁结果 | 回环脚本模型验收 |
+| [market-boost-complete.png](market-boost-complete.png) | Boost 完成详情 | 确定性种子状态 |
+
+这些图片展示当前界面，但不证明真实模型能完成任务：确定性状态不调用模型，脚本模型由本机回环端点驱动。图片来自隔离环境与受控示例，不包含账号、令牌、本机用户名或私人工作区；历史验证证据继续使用上面的原名文件。
