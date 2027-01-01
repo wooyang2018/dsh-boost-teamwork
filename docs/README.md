@@ -23,6 +23,7 @@
 
 - [real-model.md](verification/real-model.md)：真实模型运行、发现的问题与修复。
 - [workbench-ui.md](verification/workbench-ui.md)：2026-12-31 工作台 A 切片的确定性真实浏览器验证。
+- [workbench-detail.md](verification/workbench-detail.md)：2027-01-01 工作台详情页（摘要优先、折叠区）的确定性真实浏览器验证。
 - [ui-interaction.md](verification/ui-interaction.md)：2026-12-30 的 Action Card、SSE、locale、来源会话与运行条历史验证。
 - [screenshots/README.md](screenshots/README.md)：验证截图索引。
 

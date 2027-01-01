@@ -4,6 +4,16 @@
 
 ## 最近一次验证能证明什么
 
+### 2027-01-01：工作台详情页 Slice 1（确定性 UI）
+
+在 DSH `0.4.0-rc.2` 的隔离 Web 宿主、真实 Chrome/Chromium 中，模型类别为 `none`（不调用模型）：
+
+| 范围 | 结果 | 证据 |
+|---|---|---|
+| 摘要优先与折叠区 | `workbench-ui` 15 项检查通过：草案待批准默认展开；时间线、Boost 尝试/Lead 验证、Teamwork 里程碑与门禁、逐门禁发现/证据、运行信息默认折叠且可展开；切换 run 重置折叠状态 | [workbench-detail.md](workbench-detail.md) |
+| 探索入口与既有 A 切片 | 原有的图标、互斥分组、被动列表、单行运行指针、详情动作、安静进度、暗色、插件管理器列表与 1024 视口检查全部保留通过 | [workbench-detail.md](workbench-detail.md) |
+| 图标补查与动作回归 | 打开本地插件管理器详情页并确认 36×36 图标加载；`teamwork-merge-cleanup` 10 项检查通过，真实 Git 合并/清理路径未回归 | [workbench-detail.md](workbench-detail.md) |
+
 ### 2026-12-31：工作台 A 切片（确定性 UI）
 
 在 DSH `0.4.0-rc.2` 的隔离 Web 宿主、真实 Chrome/Chromium 中，模型类别为 `none`（不调用模型）：
@@ -32,7 +42,8 @@
 - 2026-12-31 的 `workbench-ui` 与 `teamwork-merge-cleanup` 是确定性种子加真实 DSH/浏览器/Git，不调用模型，不证明模型编排或回答质量；真实模型 E2E 仍是 2026-12-30 的有限记录。
 - Spec/Victory 的脚本模型浏览器场景已加入 `tools/acceptance/`，但本索引不把未记录运行结果的场景算作已验收；Spec/Victory 仍没有真实模型 E2E 记录。
 - 2026-12-30 的 [ui-interaction.md](ui-interaction.md) 早于 A 切片及合并/清理界面；它只能证明当时的 Action Card、SSE 和 locale 行为。新列表/运行条由 [workbench-ui.md](workbench-ui.md) 覆盖；合并/清理的真实浏览器行为由 2026-12-31 的确定性回归覆盖。
-- A 切片在真实浏览器里核对了插件管理器列表条目的 36×36 SVG 加载；没有另开插件详情页，也没有核对 `icon-180.png` 在远端商店的展示。
+- 2027-01-01 的详情页验证没有在浏览器场景中显式触发同一 run 的实时快照并断言展开状态保持；也没有重跑真实模型（本次无模型/提示词/Action Card 语义变化）。
+- A 切片当时只核对了插件管理器列表条目的 36×36 SVG；2027-01-01 的 `workbench-detail` 补查了本地插件详情页 hero 图标，但 `icon-180.png` 在远端商店的展示仍未核对。
 - A 切片没有实现 DSH 全局 attention inbox（B 切片），也没有接入 `dsh-notify-me` 的 pending 面板。
 - 测试 fixture 使用完全权限绕过 Windows 沙箱 ACL 限制；这不能证明默认 `workspace-write` 配置下子代理可以执行命令。
 - 浏览器验证在隔离 DSH Web 与 Chrome/Chromium 中进行，不证明 Electron Desktop 外壳的表现。
@@ -41,4 +52,5 @@
 
 - [real-model.md](real-model.md)：2026-12-29 的首次真实模型验证与 2026-12-30 的凭据复验。
 - [workbench-ui.md](workbench-ui.md)：2026-12-31 工作台 A 切片的确定性真实浏览器验证。
+- [workbench-detail.md](workbench-detail.md)：2027-01-01 工作台详情页的确定性真实浏览器验证。
 - [ui-interaction.md](ui-interaction.md)：2026-12-30 的 Action Card、SSE 与 locale 历史记录。
