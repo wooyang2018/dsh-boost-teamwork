@@ -106,6 +106,17 @@ export function canonicalPackageJsonEntry(buffer) {
 }
 
 /**
+ * Canonical package.json content entry from a gzipped tarball buffer, or null
+ * when the archive or its package.json cannot be read. Used to compare local
+ * and registry packages without reimplementing tar parsing.
+ */
+export function canonicalPackageJsonFromTarball(buffer, options = {}) {
+  return canonicalPackageJsonEntry(extractTarFileFromGzip(buffer, 'package.json', {
+    maxUncompressedBytes: options.maxUncompressedBytes,
+  }));
+}
+
+/**
  * Inspect a gzipped tarball buffer in memory and verify its entries against the
  * package.json files whitelist. Mirrors verifyTarball() without writing the
  * downloaded archive to disk. Archive defects and whitelist failures are
@@ -550,6 +561,7 @@ export async function verifyPublishedTarball(options = {}) {
     registry: options.registry,
     viewTimeoutMs: options.viewTimeoutMs,
     cwd: root,
+    env: options.env,
   });
 
   if (lookup.presence === 'unknown') {

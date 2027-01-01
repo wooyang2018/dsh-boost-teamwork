@@ -32,3 +32,15 @@ export function redactSecrets(value, secrets = []) {
   text = text.replace(/([?&](?:token|auth|access_token|key|signature|sig|secret|password)=)[^&\s"'<>]+/gi, '$1[redacted]');
   return text;
 }
+
+/** Recursively redact every string in a JSON-like value. */
+export function redactDeep(value, secrets = []) {
+  if (typeof value === 'string') return redactSecrets(value, secrets);
+  if (Array.isArray(value)) return value.map((item) => redactDeep(item, secrets));
+  if (value !== null && typeof value === 'object') {
+    const result = {};
+    for (const [key, entry] of Object.entries(value)) result[key] = redactDeep(entry, secrets);
+    return result;
+  }
+  return value;
+}

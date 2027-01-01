@@ -7,6 +7,8 @@ import { delimiter, join, resolve } from 'node:path';
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_MAX_BUFFER = 8 * 1024 * 1024;
+export const DEFAULT_PUBLISH_TIMEOUT_MS = 300_000;
+const NPMJS_AUTH_KEY = 'npm_config_//registry.npmjs.org/:_authToken';
 
 export class NpmCommandError extends Error {
   constructor(message, code) {
@@ -123,6 +125,52 @@ function normalizeRun(run) {
     error: null,
     timedOut: false,
   };
+}
+
+/**
+ * Build the extra environment for an npm child when NPM_TOKEN is present.
+ * The token is never accepted as a command argument or written to config.
+ * npm reads NODE_AUTH_TOKEN for .npmrc interpolation and the npm_config_
+ * auth key directly, so both are provided only to the npm child environment.
+ */
+export function npmAuthEnv(env = process.env) {
+  if (env === null || typeof env !== 'object') return {};
+  const token = env.NPM_TOKEN;
+  if (typeof token !== 'string' || token === '') return {};
+  return {
+    NODE_AUTH_TOKEN: token,
+    [NPMJS_AUTH_KEY]: token,
+  };
+}
+
+/**
+ * Copy an environment for non-npm children (git, tests, DSH tooling) with npm
+ * write credentials removed, so NPM_TOKEN only reaches npm child processes.
+ */
+export function stripNpmTokenEnv(env = process.env) {
+  const copy = { ...(env ?? {}) };
+  delete copy.NPM_TOKEN;
+  delete copy.NODE_AUTH_TOKEN;
+  delete copy[NPMJS_AUTH_KEY];
+  return copy;
+}
+
+/** Build the exact tarball publish arguments and child-only auth env. */
+export function prepareNpmPublish({ tarball, distTag, env = process.env }) {
+  return {
+    args: ['publish', tarball, '--tag', distTag],
+    env: npmAuthEnv(env),
+  };
+}
+
+/**
+ * Default npm publish runner: publishes exactly the supplied tarball with an
+ * argument array and no OTP/stdin interaction. Returns a normalized run result
+ * (never throws on spawn failure); callers classify it and never retry.
+ */
+export function runNpmPublish({ tarball, distTag, executable, cwd, env = process.env, timeoutMs = DEFAULT_PUBLISH_TIMEOUT_MS }) {
+  const prepared = prepareNpmPublish({ tarball, distTag, env });
+  return runNpm(prepared.args, { executable, cwd, env: prepared.env, timeoutMs });
 }
 
 /**

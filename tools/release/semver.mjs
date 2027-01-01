@@ -28,6 +28,59 @@ export function isValidVersion(value) {
   return parseSemver(value) !== null;
 }
 
+const NUMERIC_IDENTIFIER = /^\d+$/;
+
+function comparableSemver(value) {
+  if (typeof value === 'string') return parseSemver(value);
+  if (
+    value !== null && typeof value === 'object'
+    && Number.isInteger(value.major) && Number.isInteger(value.minor) && Number.isInteger(value.patch)
+    && Array.isArray(value.prerelease)
+  ) {
+    return value;
+  }
+  return null;
+}
+
+function comparePrerelease(left, right) {
+  if (left.length === 0 && right.length === 0) return 0;
+  if (left.length === 0) return 1;
+  if (right.length === 0) return -1;
+  const shared = Math.min(left.length, right.length);
+  for (let index = 0; index < shared; index += 1) {
+    const a = left[index];
+    const b = right[index];
+    if (a === b) continue;
+    const aNumeric = NUMERIC_IDENTIFIER.test(a);
+    const bNumeric = NUMERIC_IDENTIFIER.test(b);
+    if (aNumeric && bNumeric) {
+      const difference = Number(a) - Number(b);
+      if (difference !== 0) return difference < 0 ? -1 : 1;
+      continue;
+    }
+    if (aNumeric !== bNumeric) return aNumeric ? -1 : 1;
+    return a < b ? -1 : 1;
+  }
+  if (left.length === right.length) return 0;
+  return left.length < right.length ? -1 : 1;
+}
+
+/**
+ * Compare two SemVer versions by precedence, returning -1, 0, or 1, or null
+ * when either input is not valid. Build metadata never participates in
+ * ordering; prerelease identifiers follow SemVer 2.0.0 numeric/alphanumeric
+ * rules. Accepts version strings or objects returned by parseSemver.
+ */
+export function compareSemver(left, right) {
+  const a = comparableSemver(left);
+  const b = comparableSemver(right);
+  if (a === null || b === null) return null;
+  if (a.major !== b.major) return a.major < b.major ? -1 : 1;
+  if (a.minor !== b.minor) return a.minor < b.minor ? -1 : 1;
+  if (a.patch !== b.patch) return a.patch < b.patch ? -1 : 1;
+  return comparePrerelease(a.prerelease, b.prerelease);
+}
+
 /** The tag that corresponds to a package version. */
 export function tagForVersion(version) {
   return `v${version}`;

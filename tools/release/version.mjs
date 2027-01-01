@@ -19,6 +19,83 @@ function identityFailure(label, code, message) {
   return { label, code, message };
 }
 
+/** Files whose package-version references must match the candidate version. */
+export const DOCUMENTED_VERSION_FILES = Object.freeze([
+  'README.md',
+  'README.zh.md',
+  'docs/installation.md',
+  'tools/install/install-desktop.ps1',
+]);
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const EXACT_RELEASE_VERSION = '\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?';
+
+/**
+ * Extract package-bound version references from documentation or scripts.
+ * Only references tied to this package name are considered: `pkg@X.Y.Z` and
+ * `pkg-X.Y.Z.tgz`. Unrelated versions (for example the DSH compatibility
+ * version) are ignored. Returns [{ kind: 'package'|'tarball', version, text, index }].
+ */
+export function extractVersionReferences(source, packageName) {
+  if (typeof source !== 'string' || typeof packageName !== 'string' || packageName === '') return [];
+  const name = escapeRegExp(packageName);
+  const packagePattern = new RegExp(`(?<![A-Za-z0-9._-])${name}@(${EXACT_RELEASE_VERSION})`, 'g');
+  const tarballPattern = new RegExp(`(?<![A-Za-z0-9._-])${name}-(${EXACT_RELEASE_VERSION})\\.tgz`, 'gi');
+  const references = [];
+  for (const match of source.matchAll(packagePattern)) {
+    references.push({ kind: 'package', version: match[1], text: match[0], index: match.index ?? 0 });
+  }
+  for (const match of source.matchAll(tarballPattern)) {
+    references.push({ kind: 'tarball', version: match[1], text: match[0], index: match.index ?? 0 });
+  }
+  references.sort((left, right) => left.index - right.index);
+  return references;
+}
+
+/**
+ * Verify that all package-bound version references in the supplied files
+ * equal the candidate version. `files` entries are { path, source, error }.
+ * Returns { ok, references, failures: [{ label, code, message, file? }] }.
+ */
+export function checkVersionReferences({ packageName, version, files = [] } = {}) {
+  const failures = [];
+  const references = [];
+  if (typeof packageName !== 'string' || packageName === '') {
+    failures.push(identityFailure('version.references', 'package-name-missing', 'cannot check version references without a package name'));
+    return { ok: false, references, failures };
+  }
+  if (typeof version !== 'string' || parseSemver(version) === null) {
+    failures.push(identityFailure('version.references', 'version-invalid', `cannot check version references for invalid version ${JSON.stringify(version)}`));
+    return { ok: false, references, failures };
+  }
+  for (const file of Array.isArray(files) ? files : []) {
+    const filePath = typeof file?.path === 'string' ? file.path : '(unknown file)';
+    if (file?.error !== undefined && file?.error !== null) {
+      failures.push(identityFailure('version.references', 'file-unreadable', `unable to read ${filePath}: ${file.error}`));
+      continue;
+    }
+    if (typeof file?.source !== 'string') {
+      failures.push(identityFailure('version.references', 'file-unreadable', `${filePath} source was not provided`));
+      continue;
+    }
+    const found = extractVersionReferences(file.source, packageName);
+    for (const reference of found) {
+      references.push({ file: filePath, ...reference });
+      if (reference.version !== version) {
+        failures.push(identityFailure(
+          'version.references',
+          'version-reference-mismatch',
+          `${filePath} references ${reference.text} but the candidate version is ${version}`,
+        ));
+      }
+    }
+  }
+  return { ok: failures.length === 0, references, failures };
+}
+
 /**
  * Check package version, optional release version/tag, and host VERSION drift.
  * Does not choose or enforce a dist-tag (see semver.resolveDistTag).

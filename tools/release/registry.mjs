@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path';
 import { repoRoot } from '../lib/paths.mjs';
 import { redactSecrets, truncateText } from './diagnostics.mjs';
 import { DEFAULT_MAX_TARBALL_BYTES, DEFAULT_TARBALL_TIMEOUT_MS, downloadBounded } from './http.mjs';
-import { runNpm } from './npm.mjs';
+import { npmAuthEnv, runNpm } from './npm.mjs';
 import { isValidVersion } from './semver.mjs';
 
 export const DEFAULT_VIEW_TIMEOUT_MS = 60_000;
@@ -31,12 +31,21 @@ export function isValidPackageName(value) {
 }
 
 /** Default npm view runner. Arguments are passed as an array, never a shell. */
-export function defaultNpmRunner({ spec, executable, registry, timeoutMs, cwd }) {
+export function defaultNpmRunner({ spec, executable, registry, timeoutMs, cwd, env }) {
   const args = ['view', spec, 'version', 'dist.tarball', 'dist.integrity', '--json'];
   if (registry !== undefined && registry !== null && registry !== '') {
     args.push('--registry', registry);
   }
-  return runNpm(args, { executable, timeoutMs, cwd });
+  return runNpm(args, { executable, timeoutMs, cwd, env: npmAuthEnv(env ?? process.env) });
+}
+
+/** Default npm view runner for the full published-versions list. */
+export function defaultNpmVersionsRunner({ packageName, executable, registry, timeoutMs, cwd, env }) {
+  const args = ['view', packageName, 'versions', '--json'];
+  if (registry !== undefined && registry !== null && registry !== '') {
+    args.push('--registry', registry);
+  }
+  return runNpm(args, { executable, timeoutMs, cwd, env: npmAuthEnv(env ?? process.env) });
 }
 
 /**
@@ -207,6 +216,7 @@ export async function lookupRegistryVersion(options = {}) {
       registry: options.registry,
       timeoutMs: options.viewTimeoutMs ?? DEFAULT_VIEW_TIMEOUT_MS,
       cwd: options.cwd,
+      env: options.env,
     });
   } catch (error) {
     return {
@@ -223,6 +233,131 @@ export async function lookupRegistryVersion(options = {}) {
     };
   }
   return classifyNpmViewRun(run, { packageName, version, secrets });
+}
+
+/**
+ * Parse `npm view <package> versions --json` output. Returns
+ * { ok: true, versions: string[] } or { ok: false, code, message }.
+ * A single string is accepted as a one-element list (older npm output).
+ */
+export function parseNpmVersionsOutput(stdout) {
+  const text = typeof stdout === 'string' ? stdout.trim() : '';
+  if (text === '') {
+    return { ok: false, code: 'malformed-output', message: 'npm view versions produced no output' };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, code: 'malformed-output', message: 'npm view versions output is not valid JSON' };
+  }
+  let values;
+  if (Array.isArray(parsed)) values = parsed;
+  else if (typeof parsed === 'string') values = [parsed];
+  else {
+    return { ok: false, code: 'malformed-output', message: 'npm view versions output must be a JSON array' };
+  }
+  const versions = [];
+  for (const value of values) {
+    if (typeof value !== 'string' || value.trim() === '') {
+      return { ok: false, code: 'malformed-output', message: 'npm view versions output contains a non-string or empty version' };
+    }
+    versions.push(value.trim());
+  }
+  return { ok: true, versions };
+}
+
+/**
+ * Classify one `npm view <package> versions --json` process result.
+ * Confirmed E404/404 means the package has no published versions; anything
+ * else that fails is unknown, never an empty version list.
+ */
+export function classifyNpmVersionsRun(run, { packageName, secrets = [] } = {}) {
+  const stdout = typeof run?.stdout === 'string' ? run.stdout : '';
+  const stderr = typeof run?.stderr === 'string' ? run.stderr : '';
+  const label = `${packageName} published versions`;
+
+  if (run?.error) {
+    const code = typeof run.error?.code === 'string' ? run.error.code : 'npm-run-failed';
+    const message = typeof run.error?.message === 'string' ? run.error.message : String(run.error);
+    return {
+      presence: 'unknown',
+      code: run.timedOut || code === 'ETIMEDOUT' ? 'npm-timeout' : 'npm-unavailable',
+      message: redactSecrets(`npm view could not run while listing ${label}: ${message}`, secrets),
+    };
+  }
+  if (run?.timedOut) {
+    return { presence: 'unknown', code: 'npm-timeout', message: `npm view timed out while listing ${label}` };
+  }
+  const status = run?.status;
+  if (status !== 0) {
+    const combined = `${stderr}\n${stdout}`;
+    if (isConfirmedRegistryAbsence(combined)) {
+      return {
+        presence: 'absent',
+        versions: [],
+        code: 'package-not-found',
+        message: `registry reports ${packageName} as absent (npm E404/404)`,
+      };
+    }
+    const npmCode = extractNpmErrorCode(combined);
+    return {
+      presence: 'unknown',
+      code: 'npm-view-failed',
+      ...(npmCode === null ? {} : { npmCode }),
+      message: redactSecrets(
+        `npm view could not determine published versions for ${packageName}${npmCode === null ? '' : ` (${npmCode})`}: ${summarizeNpmFailure(combined, secrets)}`,
+        secrets,
+      ),
+    };
+  }
+  const parsed = parseNpmVersionsOutput(stdout);
+  if (!parsed.ok) {
+    return { presence: 'unknown', code: parsed.code, message: redactSecrets(parsed.message, secrets) };
+  }
+  return {
+    presence: 'present',
+    versions: parsed.versions,
+    code: 'versions-listed',
+    message: `registry lists ${parsed.versions.length} published version(s) of ${packageName}`,
+  };
+}
+
+/**
+ * Query every published version of a package. Returns
+ * { presence: 'present'|'absent'|'unknown', versions?, code, message }.
+ * Absent is only a confirmed E404/404 for the package itself; unknown means
+ * the version list could not be determined and must never be treated as empty.
+ */
+export async function lookupRegistryVersions(options = {}) {
+  const { packageName, secrets = [] } = options;
+  if (!isValidPackageName(packageName)) {
+    return { presence: 'unknown', code: 'invalid-package-name', message: 'cannot query registry versions for an invalid package name' };
+  }
+  const npmRunner = options.npmRunner ?? defaultNpmVersionsRunner;
+  let run;
+  try {
+    run = await npmRunner({
+      kind: 'versions',
+      spec: packageName,
+      packageName,
+      executable: options.npmExecutable,
+      registry: options.registry,
+      timeoutMs: options.viewTimeoutMs ?? DEFAULT_VIEW_TIMEOUT_MS,
+      cwd: options.cwd,
+      env: options.env,
+    });
+  } catch (error) {
+    return {
+      presence: 'unknown',
+      code: 'npm-runner-failed',
+      message: redactSecrets(`npm view versions runner failed while checking ${packageName}: ${error?.message ?? String(error)}`, secrets),
+    };
+  }
+  if (run === null || typeof run !== 'object') {
+    return { presence: 'unknown', code: 'malformed-output', message: `npm view versions runner returned no result for ${packageName}` };
+  }
+  return classifyNpmVersionsRun(run, { packageName, secrets });
 }
 
 function probeTarball(url, { download, maxBytes, timeoutMs, secrets }) {

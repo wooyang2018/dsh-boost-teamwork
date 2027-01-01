@@ -9,9 +9,16 @@ import { spawnSync } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
 import { PackError } from '../tools/lib/pack.mjs';
 import { sha256Hex } from '../tools/lib/tar.mjs';
-import { isConfirmedRegistryAbsence, checkRegistry, parseNpmViewOutput, classifyNpmViewRun } from '../tools/release/registry.mjs';
+import {
+  checkRegistry,
+  classifyNpmViewRun,
+  isConfirmedRegistryAbsence,
+  lookupRegistryVersions,
+  parseNpmVersionsOutput,
+  parseNpmViewOutput,
+} from '../tools/release/registry.mjs';
 import { main as registryMain } from '../tools/release/check-registry.mjs';
-import { main as preflightMain, runPreflight } from '../tools/release/preflight.mjs';
+import { checkMarketAssets, inspectRasterImage, main as preflightMain, runPreflight } from '../tools/release/preflight.mjs';
 import { DownloadError, downloadBounded } from '../tools/release/http.mjs';
 import {
   buildContentManifest,
@@ -23,8 +30,8 @@ import {
 } from '../tools/release/tarball.mjs';
 import { main as tarballMain } from '../tools/release/check-tarball.mjs';
 import { redactSecrets } from '../tools/release/diagnostics.mjs';
-import { isValidDistTag, parseReleaseTag, parseSemver, resolveDistTag } from '../tools/release/semver.mjs';
-import { checkVersionIdentity, extractHostVersions } from '../tools/release/version.mjs';
+import { compareSemver, isValidDistTag, parseReleaseTag, parseSemver, resolveDistTag } from '../tools/release/semver.mjs';
+import { checkVersionIdentity, checkVersionReferences, extractHostVersions, extractVersionReferences } from '../tools/release/version.mjs';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const PREFLIGHT_CLI = path.join(REPO_ROOT, 'tools', 'release', 'preflight.mjs');
@@ -34,9 +41,18 @@ const PREFLIGHT_LABELS = [
   'version.package',
   'version.tag',
   'version.host',
+  'version.references',
   'release.dist-tag',
+  'changelog.top',
+  'market.icon',
+  'market.screenshots',
   'git.head',
   'git.clean',
+  'git.origin-main',
+  'tag.local',
+  'tag.remote',
+  'registry.exact',
+  'registry.monotonic',
   'docs.gate',
   'tests.unit',
   'pack.fresh',
@@ -55,11 +71,33 @@ function writeText(root, relative, content) {
   fs.writeFileSync(full, content);
 }
 
+function writeBinary(root, relative, content) {
+  const full = path.join(root, ...relative.split('/'));
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, content);
+}
+
+// Real decodable 1x1 PNG (valid chunk CRCs and zlib image data).
+const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+function minimalPng() {
+  return Buffer.from(TINY_PNG);
+}
+
 function makeReleaseRepo(t, { version = '0.1.0', hostVersion = version, name = 'fixture-pkg' } = {}) {
   const root = tempDir(t, 'bt-release-repo-');
   writeText(root, 'package.json', `${JSON.stringify({ name, version, files: ['lib'] }, null, 2)}\n`);
   writeText(root, 'src/host/index.js', `const VERSION = '${hostVersion}';\n`);
   writeText(root, 'lib/hello.txt', 'hello\n');
+  const references = `Install ${name}@${version} or use ${name}-${version}.tgz (DSH 0.4.0-rc.2 is unrelated).\n`;
+  writeText(root, 'README.md', references);
+  writeText(root, 'README.zh.md', references);
+  writeText(root, 'docs/installation.md', references);
+  writeText(root, 'tools/install/install-desktop.ps1', `[string]$Tarball = '${name}-${version}.tgz` + "'\n");
+  writeText(root, 'CHANGELOG.md', `# Changelog\n\n## ${version}\n\n- Fixture release notes for ${version}.\n`);
+  writeBinary(root, 'icon-180.png', minimalPng(180, 180));
+  writeBinary(root, 'docs/screenshots/shot.png', minimalPng(16, 9));
+  writeText(root, 'screenshots.json', `${JSON.stringify(['docs/screenshots/shot.png'], null, 2)}\n`);
   return root;
 }
 
@@ -147,7 +185,7 @@ async function invokeMain(mainFunction, argv, dependencies = {}) {
 }
 
 function preflightDependencies(root, overrides = {}) {
-  const calls = { docs: 0, tests: 0, pack: 0, verify: 0, git: [] };
+  const calls = { docs: 0, tests: 0, pack: 0, verify: 0, git: [], registry: [] };
   const dependencies = {
     root,
     async runGit(args) {
@@ -156,7 +194,20 @@ function preflightDependencies(root, overrides = {}) {
         return { status: 0, stdout: `${'a'.repeat(40)}\n`, stderr: '' };
       }
       if (args[0] === 'status') return { status: 0, stdout: '', stderr: '' };
+      if (args[0] === 'fetch') return { status: 0, stdout: '', stderr: '' };
+      if (args[0] === 'merge-base' && args[1] === '--is-ancestor') return { status: 0, stdout: '', stderr: '' };
+      if (args[0] === 'rev-parse' && args[1] === '--verify' && args[2] === '--quiet') {
+        return { status: 1, stdout: '', stderr: '' };
+      }
+      if (args[0] === 'ls-remote') return { status: 0, stdout: '', stderr: '' };
       return { status: 128, stdout: '', stderr: `unexpected git arguments: ${args.join(' ')}` };
+    },
+    async npmRunner(request) {
+      calls.registry.push(request);
+      if (request.kind === 'versions') {
+        return { status: 0, stdout: JSON.stringify(['0.0.1']), stderr: '' };
+      }
+      return { status: 1, stdout: '', stderr: 'npm error code E404\nnpm error 404 Not Found' };
     },
     async checkDocs() {
       calls.docs += 1;
@@ -286,7 +337,16 @@ test('preflight stable pass uses injected checks, labels, and default latest dis
   assert.equal(result.tarball.path, path.join(root, '.tmp', 'pack-verify', 'fresh.tgz'));
   assert.equal(result.tarball.files, 2);
   assert.deepEqual(result.failures, []);
-  assert.deepEqual(calls.git, [['rev-parse', '--verify', 'HEAD'], ['status', '--porcelain=v1', '--untracked-files=all']]);
+  assert.deepEqual(calls.git, [
+    ['rev-parse', '--verify', 'HEAD'],
+    ['status', '--porcelain=v1', '--untracked-files=all'],
+    ['fetch', '--no-tags', 'origin', 'main'],
+    ['merge-base', '--is-ancestor', 'HEAD', 'FETCH_HEAD'],
+    ['rev-parse', '--verify', '--quiet', 'refs/tags/v0.1.0'],
+    ['ls-remote', '--tags', 'origin', 'refs/tags/v0.1.0'],
+  ]);
+  assert.equal(calls.registry.some((request) => request.kind === 'versions'), true);
+  assert.equal(calls.registry.some((request) => request.spec === 'fixture-pkg@0.1.0'), true);
 });
 
 test('preflight rejects tag and version mismatches before packing', async (t) => {
@@ -541,6 +601,407 @@ test('preflight CLI emits structured JSON, stable exit codes, and redacted diagn
   assert.equal(redacted.stdout.includes('http://'), false);
   assert.equal(redacted.stderr.includes(secret), false);
   assert.match(redacted.stdout, /\[redacted-url\]/);
+});
+
+// ---------------------------------------------------------------------------
+// SemVer ordering, documented version references, and candidate gate checks
+// ---------------------------------------------------------------------------
+
+function scriptedGit(overrides = {}) {
+  const calls = [];
+  const run = async (args) => {
+    calls.push(args);
+    if (args[0] === 'rev-parse' && args[1] === '--verify' && args[2] === 'HEAD') {
+      return overrides.head ?? { status: 0, stdout: `${'a'.repeat(40)}\n`, stderr: '' };
+    }
+    if (args[0] === 'status') return overrides.status ?? { status: 0, stdout: '', stderr: '' };
+    if (args[0] === 'fetch') return overrides.fetch ?? { status: 0, stdout: '', stderr: '' };
+    if (args[0] === 'merge-base') return overrides.mergeBase ?? { status: 0, stdout: '', stderr: '' };
+    if (args[0] === 'rev-parse' && args[2] === '--quiet') return overrides.localTag ?? { status: 1, stdout: '', stderr: '' };
+    if (args[0] === 'ls-remote') return overrides.remoteTag ?? { status: 0, stdout: '', stderr: '' };
+    return { status: 128, stdout: '', stderr: `unexpected git arguments: ${args.join(' ')}` };
+  };
+  return { run, calls };
+}
+
+function npmAbsentVersions(versions) {
+  return async (request) => {
+    if (request.kind === 'versions') return { status: 0, stdout: JSON.stringify(versions), stderr: '' };
+    return { status: 1, stdout: '', stderr: 'npm error code E404\nnpm error 404 Not Found' };
+  };
+}
+
+test('compareSemver orders prereleases, ignores build metadata, and rejects invalid input', () => {
+  const ordered = [
+    '1.0.0-alpha',
+    '1.0.0-alpha.1',
+    '1.0.0-alpha.beta',
+    '1.0.0-beta',
+    '1.0.0-beta.2',
+    '1.0.0-beta.11',
+    '1.0.0-rc.1',
+    '1.0.0',
+    '1.0.1',
+    '1.1.0',
+    '2.0.0',
+  ];
+  for (let index = 0; index < ordered.length - 1; index += 1) {
+    assert.equal(compareSemver(ordered[index], ordered[index + 1]), -1, `${ordered[index]} < ${ordered[index + 1]}`);
+    assert.equal(compareSemver(ordered[index + 1], ordered[index]), 1, `${ordered[index + 1]} > ${ordered[index]}`);
+  }
+  assert.equal(compareSemver('1.0.0', '1.0.0'), 0);
+  assert.equal(compareSemver('1.0.0+build.1', '1.0.0+build.2'), 0);
+  assert.equal(compareSemver('1.0.0-alpha+one', '1.0.0-alpha+two'), 0);
+  assert.equal(compareSemver('0.1.1', '0.1.0'), 1);
+  assert.equal(compareSemver('0.0.1', '0.1.0'), -1);
+  assert.equal(compareSemver('0.2.0-rc.2', '0.2.0-rc.1'), 1);
+  assert.equal(compareSemver('0.2.0', '0.2.0-rc.1'), 1);
+  assert.equal(compareSemver('0.2.0-rc.1', '0.2.0'), -1);
+  assert.equal(compareSemver(parseSemver('0.1.1'), '0.1.0'), 1);
+  for (const invalid of ['1.0', 'v1.0.0', '01.0.0', '', null, undefined]) {
+    assert.equal(compareSemver(invalid, '1.0.0'), null, `expected ${JSON.stringify(invalid)} to be invalid`);
+    assert.equal(compareSemver('1.0.0', invalid), null, `expected ${JSON.stringify(invalid)} to be invalid`);
+  }
+});
+
+test('version reference extraction only follows the package name and reports drift', () => {
+  const packageName = 'fixture-pkg';
+  const source = [
+    'Install fixture-pkg@0.1.1.',
+    'Tarball fixture-pkg-0.1.1.tgz and fixture-pkg@0.1.0.',
+    'DSH 0.4.0-rc.2 and other-pkg@9.9.9 stay unrelated.',
+  ].join('\n');
+  const references = extractVersionReferences(source, packageName);
+  assert.deepEqual(
+    references.map((reference) => [reference.kind, reference.version, reference.text]),
+    [
+      ['package', '0.1.1', 'fixture-pkg@0.1.1'],
+      ['tarball', '0.1.1', 'fixture-pkg-0.1.1.tgz'],
+      ['package', '0.1.0', 'fixture-pkg@0.1.0'],
+    ],
+  );
+  assert.equal(references.filter((reference) => reference.version === '0.1.1').length, 2);
+  assert.equal(references.some((reference) => reference.version === '0.4.0-rc.2' || reference.version === '9.9.9'), false);
+
+  const consistent = checkVersionReferences({
+    packageName,
+    version: '0.1.1',
+    files: [
+      { path: 'README.md', source: 'fixture-pkg@0.1.1 fixture-pkg-0.1.1.tgz' },
+      { path: 'docs/installation.md', source: 'no exact version here; DSH 0.4.0-rc.2' },
+    ],
+  });
+  assert.equal(consistent.ok, true);
+  assert.equal(consistent.references.length, 2);
+
+  const drifted = checkVersionReferences({
+    packageName,
+    version: '0.1.1',
+    files: [{ path: 'README.md', source: 'fixture-pkg@0.1.0' }],
+  });
+  assert.equal(drifted.ok, false);
+  assert.equal(drifted.failures[0].code, 'version-reference-mismatch');
+  assert.match(drifted.failures[0].message, /0\.1\.0/);
+
+  const unreadable = checkVersionReferences({
+    packageName,
+    version: '0.1.1',
+    files: [{ path: 'README.md', error: 'EACCES' }],
+  });
+  assert.equal(unreadable.failures[0].code, 'file-unreadable');
+});
+
+test('preflight accepts 0.1.1 above published 0.1.0/0.0.1 and rejects downgrades and duplicates', async (t) => {
+  const passRoot = makeReleaseRepo(t, { version: '0.1.1' });
+  const pass = await runPreflight(preflightDependencies(passRoot, {
+    npmRunner: npmAbsentVersions(['0.0.1', '0.1.0']),
+  }).dependencies);
+  assert.equal(pass.exitCode, 0);
+  assert.equal(pass.checks.find((check) => check.label === 'registry.monotonic').status, 'pass');
+
+  for (const [version, published, blocking] of [
+    ['0.1.0', ['0.0.1', '0.1.1'], ['0.1.1']],
+    ['0.0.1', ['0.1.0'], ['0.1.0']],
+    ['0.1.1', ['0.1.1+build.5'], ['0.1.1+build.5']],
+  ]) {
+    const root = makeReleaseRepo(t, { version });
+    const caseDeps = preflightDependencies(root, { npmRunner: npmAbsentVersions(published) });
+    const result = await runPreflight(caseDeps.dependencies);
+    assert.equal(result.exitCode, 1, `candidate ${version}`);
+    const monotonic = result.checks.find((check) => check.label === 'registry.monotonic');
+    assert.equal(monotonic.status, 'fail', `candidate ${version}`);
+    assert.equal(monotonic.code, 'version-not-monotonic');
+    assert.deepEqual(monotonic.blocking, blocking);
+    assert.equal(caseDeps.calls.pack, 0);
+    assert.equal(caseDeps.calls.verify, 0);
+  }
+});
+
+test('preflight rejects an exact version that already exists without packing', async (t) => {
+  const root = makeReleaseRepo(t, { version: '0.1.1' });
+  const caseDeps = preflightDependencies(root, {
+    npmRunner: async (request) => {
+      if (request.kind === 'versions') return { status: 0, stdout: '["0.1.0"]', stderr: '' };
+      return {
+        status: 0,
+        stdout: presentOutput('0.1.1', 'http://127.0.0.1:1/pkg.tgz', 'sha512-declared'),
+        stderr: '',
+      };
+    },
+  });
+  const result = await runPreflight(caseDeps.dependencies);
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.checks.find((check) => check.label === 'registry.exact').code, 'version-exists');
+  assert.equal(result.checks.find((check) => check.label === 'registry.monotonic').status, 'skip');
+  assert.equal(caseDeps.calls.pack, 0);
+});
+
+test('preflight rejects version reference drift in documented files', async (t) => {
+  const root = makeReleaseRepo(t, { version: '0.1.1' });
+  writeText(root, 'README.md', 'Install fixture-pkg@0.1.0\n');
+  const readmeCase = preflightDependencies(root);
+  const readmeResult = await runPreflight(readmeCase.dependencies);
+  assert.equal(readmeResult.exitCode, 1);
+  const readmeCheck = readmeResult.checks.find((check) => check.label === 'version.references');
+  assert.equal(readmeCheck.status, 'fail');
+  assert.equal(readmeCheck.code, 'version-reference-mismatch');
+  assert.equal(readmeCase.calls.pack, 0);
+
+  const scriptRoot = makeReleaseRepo(t, { version: '0.1.1' });
+  writeText(scriptRoot, 'tools/install/install-desktop.ps1', "fixture-pkg-0.1.0.tgz\n");
+  const scriptCase = preflightDependencies(scriptRoot);
+  const scriptResult = await runPreflight(scriptCase.dependencies);
+  assert.equal(scriptResult.exitCode, 1);
+  assert.equal(scriptResult.checks.find((check) => check.label === 'version.references').code, 'version-reference-mismatch');
+  assert.equal(scriptCase.calls.pack, 0);
+});
+
+test('preflight rejects existing local or remote tags and never packs', async (t) => {
+  const root = makeReleaseRepo(t, { version: '0.1.1' });
+
+  const localGit = scriptedGit({ localTag: { status: 0, stdout: `${'b'.repeat(40)}\n`, stderr: '' } });
+  const localCase = preflightDependencies(root, { runGit: localGit.run });
+  const localResult = await runPreflight(localCase.dependencies);
+  assert.equal(localResult.exitCode, 1);
+  assert.equal(localResult.checks.find((check) => check.label === 'tag.local').code, 'tag-exists');
+  assert.equal(localCase.calls.pack, 0);
+
+  const remoteGit = scriptedGit({
+    remoteTag: { status: 0, stdout: `${'c'.repeat(40)}\trefs/tags/v0.1.1\n`, stderr: '' },
+  });
+  const remoteCase = preflightDependencies(root, { runGit: remoteGit.run });
+  const remoteResult = await runPreflight(remoteCase.dependencies);
+  assert.equal(remoteResult.exitCode, 1);
+  assert.equal(remoteResult.checks.find((check) => check.label === 'tag.remote').code, 'tag-exists-remote');
+  assert.equal(remoteCase.calls.pack, 0);
+
+  const quietGit = scriptedGit({ remoteTag: { status: 0, stdout: '', stderr: '' } });
+  const quietCase = preflightDependencies(root, { runGit: quietGit.run });
+  const quietResult = await runPreflight(quietCase.dependencies);
+  assert.equal(quietResult.exitCode, 0);
+  assert.equal(quietResult.checks.find((check) => check.label === 'tag.remote').status, 'pass');
+});
+
+test('preflight treats unknown registry queries as environment failures, never absence or success', async (t) => {
+  const root = makeReleaseRepo(t, { version: '0.1.1' });
+  const networkFailure = { status: 1, stdout: '', stderr: 'npm error code ENOTFOUND\nnpm error network request failed' };
+
+  const exactUnknownCase = preflightDependencies(root, {
+    npmRunner: async (request) => {
+      if (request.kind === 'versions') return { status: 0, stdout: '["0.1.0"]', stderr: '' };
+      return networkFailure;
+    },
+  });
+  const exactUnknown = await runPreflight(exactUnknownCase.dependencies);
+  assert.equal(exactUnknown.exitCode, 2);
+  assert.equal(exactUnknown.ok, false);
+  assert.equal(exactUnknown.checks.find((check) => check.label === 'registry.exact').status, 'error');
+  assert.equal(exactUnknownCase.calls.pack, 0);
+
+  const versionsUnknownCase = preflightDependencies(root, {
+    npmRunner: async (request) => {
+      if (request.kind === 'versions') return networkFailure;
+      return { status: 1, stdout: '', stderr: 'npm error code E404\nnpm error 404 Not Found' };
+    },
+  });
+  const versionsUnknown = await runPreflight(versionsUnknownCase.dependencies);
+  assert.equal(versionsUnknown.exitCode, 2);
+  assert.equal(versionsUnknown.checks.find((check) => check.label === 'registry.monotonic').status, 'error');
+  assert.equal(versionsUnknownCase.calls.pack, 0);
+
+  const malformedVersionsCase = preflightDependencies(root, {
+    npmRunner: async (request) => {
+      if (request.kind === 'versions') return { status: 0, stdout: '["0.1.0","not-a-version"]', stderr: '' };
+      return { status: 1, stdout: '', stderr: 'npm error code E404\nnpm error 404 Not Found' };
+    },
+  });
+  const malformedVersions = await runPreflight(malformedVersionsCase.dependencies);
+  assert.equal(malformedVersions.exitCode, 2);
+  assert.equal(malformedVersions.checks.find((check) => check.label === 'registry.monotonic').code, 'registry-version-invalid');
+  assert.equal(malformedVersionsCase.calls.pack, 0);
+
+  const parsed = parseNpmVersionsOutput('["0.1.0", "0.1.1"]');
+  assert.deepEqual(parsed, { ok: true, versions: ['0.1.0', '0.1.1'] });
+  assert.deepEqual(parseNpmVersionsOutput('"0.1.0"'), { ok: true, versions: ['0.1.0'] });
+  assert.equal(parseNpmVersionsOutput('{"versions":["0.1.0"]}').ok, false);
+  assert.equal(parseNpmVersionsOutput('not json').ok, false);
+  assert.equal(parseNpmVersionsOutput('[1]').ok, false);
+
+  const absent = await lookupRegistryVersions({
+    packageName: 'fixture-pkg',
+    npmRunner: async () => ({ status: 1, stdout: '', stderr: 'npm error code E404\nnpm error 404 Not Found' }),
+  });
+  assert.equal(absent.presence, 'absent');
+  assert.deepEqual(absent.versions, []);
+  const unknown = await lookupRegistryVersions({
+    packageName: 'fixture-pkg',
+    npmRunner: async () => networkFailure,
+  });
+  assert.equal(unknown.presence, 'unknown');
+  assert.equal(unknown.versions, undefined);
+  const listed = await lookupRegistryVersions({
+    packageName: 'fixture-pkg',
+    npmRunner: async () => ({ status: 0, stdout: '["0.0.1","0.1.0"]', stderr: '' }),
+  });
+  assert.equal(listed.presence, 'present');
+  assert.deepEqual(listed.versions, ['0.0.1', '0.1.0']);
+});
+
+test('preflight rejects HEAD outside origin/main history and remote query failures', async (t) => {
+  const root = makeReleaseRepo(t, { version: '0.1.1' });
+
+  const notPushedGit = scriptedGit({ mergeBase: { status: 1, stdout: '', stderr: '' } });
+  const notPushedCase = preflightDependencies(root, { runGit: notPushedGit.run });
+  const notPushed = await runPreflight(notPushedCase.dependencies);
+  assert.equal(notPushed.exitCode, 1);
+  const originCheck = notPushed.checks.find((check) => check.label === 'git.origin-main');
+  assert.equal(originCheck.status, 'fail');
+  assert.equal(originCheck.code, 'not-on-origin-main');
+  assert.equal(notPushedCase.calls.pack, 0);
+
+  const fetchFailedGit = scriptedGit({ fetch: { status: 128, stdout: '', stderr: 'fatal: cannot fetch' } });
+  const fetchFailedCase = preflightDependencies(root, { runGit: fetchFailedGit.run });
+  const fetchFailed = await runPreflight(fetchFailedCase.dependencies);
+  assert.equal(fetchFailed.exitCode, 2);
+  assert.equal(fetchFailed.checks.find((check) => check.label === 'git.origin-main').status, 'error');
+  assert.equal(fetchFailedCase.calls.pack, 0);
+
+  const fetchThrownCase = preflightDependencies(root, {
+    async runGit(args) {
+      if (args[0] === 'fetch') throw new Error('git remote unavailable');
+      return scriptedGit().run(args);
+    },
+  });
+  const fetchThrown = await runPreflight(fetchThrownCase.dependencies);
+  assert.equal(fetchThrown.exitCode, 2);
+  assert.equal(fetchThrownCase.calls.pack, 0);
+});
+
+test('preflight validates market icon and screenshot manifest through injected seams', async (t) => {
+  const root = tempDir(t, 'bt-market-');
+  writeBinary(root, 'icon-180.png', minimalPng(180, 180));
+  writeBinary(root, 'docs/screenshots/shot.png', minimalPng(4, 3));
+  writeText(root, 'screenshots.json', JSON.stringify(['docs/screenshots/shot.png']));
+  const valid = checkMarketAssets({ root });
+  assert.equal(valid.ok, true);
+  assert.equal(valid.icon.width, 1);
+  assert.equal(valid.screenshots.entries[0].width, 1);
+
+  assert.equal(inspectRasterImage(minimalPng()).format, 'png');
+  assert.equal(inspectRasterImage(Buffer.from('not an image')).ok, false);
+  const gif = Buffer.alloc(10);
+  gif.write('GIF89a', 0, 'latin1');
+  gif.writeUInt16LE(5, 6);
+  gif.writeUInt16LE(7, 8);
+  const gifImage = inspectRasterImage(gif);
+  assert.equal(gifImage.ok, true);
+  assert.equal(gifImage.format, 'gif');
+  const webp = Buffer.alloc(30);
+  webp.write('RIFF', 0, 'latin1');
+  webp.write('WEBP', 8, 'latin1');
+  webp.write('VP8X', 12, 'latin1');
+  webp.writeUIntLE(9, 24, 3);
+  webp.writeUIntLE(11, 27, 3);
+  assert.equal(inspectRasterImage(webp).height, 12);
+
+  fs.rmSync(path.join(root, 'icon-180.png'));
+  assert.equal(checkMarketAssets({ root }).icon.code, 'icon-missing');
+  writeBinary(root, 'icon-180.png', Buffer.from('not a png'));
+  assert.equal(checkMarketAssets({ root }).icon.code, 'icon-invalid');
+  // Header-only PNG without chunks or compressed image data is not decodable.
+  writeBinary(root, 'icon-180.png', Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(16)]));
+  assert.equal(checkMarketAssets({ root }).icon.code, 'icon-invalid');
+  writeBinary(root, 'icon-180.png', minimalPng(180, 180));
+
+  const screenshotCases = [
+    [[], 'screenshots-empty'],
+    [Array.from({ length: 9 }, (_, index) => `docs/screenshots/shot-${index}.png`), 'screenshots-too-many'],
+    [['../outside.png'], 'screenshot-escape'],
+    [['/etc/passwd.png'], 'screenshot-escape'],
+    [['docs/screenshots/missing.png'], 'screenshot-missing'],
+    [['docs/screenshots/shot.png', 5], 'screenshot-invalid-path'],
+  ];
+  for (const [entries, code] of screenshotCases) {
+    writeText(root, 'screenshots.json', JSON.stringify(entries));
+    const result = checkMarketAssets({ root });
+    assert.equal(result.screenshots.ok, false, `case ${JSON.stringify(entries)}`);
+    assert.equal(result.screenshots.code, code, `case ${JSON.stringify(entries)}`);
+  }
+  writeBinary(root, 'docs/screenshots/shot.txt', minimalPng(2, 2));
+  writeText(root, 'screenshots.json', JSON.stringify(['docs/screenshots/shot.txt']));
+  assert.equal(checkMarketAssets({ root }).screenshots.code, 'screenshot-not-raster');
+  writeBinary(root, 'docs/screenshots/broken.png', Buffer.from('broken'));
+  writeText(root, 'screenshots.json', JSON.stringify(['docs/screenshots/broken.png']));
+  assert.equal(checkMarketAssets({ root }).screenshots.code, 'screenshot-invalid');
+
+  writeText(root, 'screenshots.json', 'not json');
+  const unreadable = makeReleaseRepo(t, { version: '0.1.1' });
+  fs.rmSync(path.join(unreadable, 'icon-180.png'));
+  const assetCase = preflightDependencies(unreadable);
+  const assetResult = await runPreflight(assetCase.dependencies);
+  assert.equal(assetResult.exitCode, 1);
+  assert.equal(assetResult.checks.find((check) => check.label === 'market.icon').code, 'icon-missing');
+  assert.equal(assetCase.calls.pack, 0);
+
+  writeText(unreadable, 'screenshots.json', '[]');
+  const emptyShotsCase = preflightDependencies(unreadable);
+  const emptyShots = await runPreflight(emptyShotsCase.dependencies);
+  assert.equal(emptyShots.exitCode, 1);
+  assert.equal(emptyShots.checks.find((check) => check.label === 'market.screenshots').code, 'screenshots-empty');
+  assert.equal(emptyShotsCase.calls.pack, 0);
+});
+
+test('preflight rejects missing, non-topmost, Unreleased-above, and empty CHANGELOG sections', async (t) => {
+  const cases = [
+    ['# Changelog\n\n## 0.1.1\n\n- notes\n', null],
+    ['# Changelog\n\n## Unreleased\n\n- pending\n\n## 0.1.1\n\n- notes\n', 'unreleased-above'],
+    ['# Changelog\n\n## 0.2.0\n\n- newer\n\n## 0.1.1\n\n- notes\n', 'not-topmost'],
+    ['# Changelog\n\n## 0.1.1\n\n   \n', 'section-empty'],
+    ['# Changelog\n\n## 0.1.0\n\n- older\n', 'section-missing'],
+  ];
+  for (const [markdown, expectedCode] of cases) {
+    const root = makeReleaseRepo(t, { version: '0.1.1' });
+    writeText(root, 'CHANGELOG.md', markdown);
+    const caseDeps = preflightDependencies(root);
+    const result = await runPreflight(caseDeps.dependencies);
+    const changelogCheck = result.checks.find((check) => check.label === 'changelog.top');
+    if (expectedCode === null) {
+      assert.equal(result.exitCode, 0);
+      assert.equal(changelogCheck.status, 'pass');
+    } else {
+      assert.equal(result.exitCode, 1, `case ${expectedCode}`);
+      assert.equal(changelogCheck.status, 'fail', `case ${expectedCode}`);
+      assert.equal(changelogCheck.code, expectedCode, `case ${expectedCode}`);
+      assert.equal(caseDeps.calls.pack, 0);
+    }
+  }
+  const missingRoot = makeReleaseRepo(t, { version: '0.1.1' });
+  fs.rmSync(path.join(missingRoot, 'CHANGELOG.md'));
+  const missingCase = preflightDependencies(missingRoot);
+  const missing = await runPreflight(missingCase.dependencies);
+  assert.equal(missing.exitCode, 1);
+  assert.equal(missing.checks.find((check) => check.label === 'changelog.top').code, 'changelog-unreadable');
+  assert.equal(missingCase.calls.pack, 0);
 });
 
 // ---------------------------------------------------------------------------
