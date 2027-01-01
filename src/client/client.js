@@ -32,6 +32,13 @@ window.__ModuleLoader__.load({
       'panel.boost.round': '轮次：{round} · 改进 {imps}/{max}', 'panel.boost.attempts': '尝试记录', 'panel.boost.verdicts': 'Lead 验证',
       'panel.teamwork': 'Teamwork 详情', 'panel.teamwork.mode': '完整性模式：{mode}', 'panel.teamwork.path': '执行路径：{path}',
       'panel.teamwork.gen': '第 {gen} 代编排', 'panel.prompt': '规格草案', 'panel.prompt.empty': '尚未提交草案',
+      'panel.prompt.none': '规格草案：尚未提交', 'panel.summary.milestones': '里程碑：{approved}/{total} 已通过',
+      'panel.summary.branch': '分支：{branch}', 'panel.summary.finalGatePass': '最终门禁：通过',
+      'panel.timeline.count': '{count} 条记录', 'panel.milestones.approved': '已通过 {approved}/{total}',
+      'panel.attempts.count': '尝试 {attempts} · 验证 {verdicts}', 'panel.section.attemptsVerdicts': '尝试记录与 Lead 验证',
+      'panel.section.milestonesGates': '里程碑与门禁', 'panel.section.runInfo': '运行信息',
+      'panel.gate.evidenceToggle': '发现与证据', 'panel.gate.evidenceCounts': '发现 {findings} · 证据 {evidence}',
+      'panel.gate.noEvidence': '无发现或证据',
       'panel.budget': '预算', 'panel.budget.activations': '激活 {used}/{total}', 'panel.budget.repairs': '返工轮次 {used}/{max}',
       'panel.endedMore': '仅显示最近 50 条已结束运行',
       'progress.boost.requested': '等待路由', 'progress.boost.solo': '直接回答', 'progress.boost.round0': '第 0 轮 · {route}',
@@ -114,6 +121,13 @@ window.__ModuleLoader__.load({
       'panel.boost.round': 'Round {round} · improvements {imps}/{max}', 'panel.boost.attempts': 'Attempts', 'panel.boost.verdicts': 'Lead verdicts',
       'panel.teamwork': 'Teamwork details', 'panel.teamwork.mode': 'Integrity mode: {mode}', 'panel.teamwork.path': 'Execution path: {path}',
       'panel.teamwork.gen': 'Orchestrator generation {gen}', 'panel.prompt': 'Prompt draft', 'panel.prompt.empty': 'No draft submitted yet',
+      'panel.prompt.none': 'Prompt draft: not submitted yet', 'panel.summary.milestones': 'Milestones: {approved}/{total} approved',
+      'panel.summary.branch': 'Branch: {branch}', 'panel.summary.finalGatePass': 'Final gates: passed',
+      'panel.timeline.count': '{count} events', 'panel.milestones.approved': '{approved}/{total} approved',
+      'panel.attempts.count': 'Attempts {attempts} · verdicts {verdicts}', 'panel.section.attemptsVerdicts': 'Attempts & lead verdicts',
+      'panel.section.milestonesGates': 'Milestones & gates', 'panel.section.runInfo': 'Run info',
+      'panel.gate.evidenceToggle': 'Findings & evidence', 'panel.gate.evidenceCounts': '{findings} findings · {evidence} evidence',
+      'panel.gate.noEvidence': 'No findings or evidence',
       'panel.budget': 'Budgets', 'panel.budget.activations': 'Activations {used}/{total}', 'panel.budget.repairs': 'Repair rounds {used}/{max}',
       'panel.endedMore': 'Showing the latest 50 finished runs',
       'progress.boost.requested': 'Routing', 'progress.boost.solo': 'Direct answer', 'progress.boost.round0': 'Round 0 · {route}',
@@ -197,6 +211,15 @@ window.__ModuleLoader__.load({
       sub: { color: C.sub, margin: '0 0 12px', fontSize: '12px' },
       row: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
       card: { border: `1px solid ${C.border}`, borderRadius: '10px', padding: '10px 12px', marginBottom: '10px', background: C.panel },
+      summary: { border: `1px solid ${C.border}`, borderRadius: '10px', padding: '10px 12px', marginBottom: '10px', background: C.panel, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '4px 16px' },
+      fact: { fontSize: '12px', color: C.text, wordBreak: 'break-word' },
+      disclosure: { borderTop: `1px solid ${C.border}` },
+      disclosureButton: { display: 'flex', alignItems: 'center', gap: '8px', width: '100%', boxSizing: 'border-box', padding: '10px 2px', border: 0, background: 'transparent', color: C.text, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', fontSize: '13px', fontWeight: 600 },
+      disclosureTitle: { flex: '0 0 auto' },
+      disclosureSummary: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'right', color: C.sub, fontSize: '12px', fontWeight: 400 },
+      chevron: { flex: '0 0 auto', width: '12px', color: C.sub },
+      disclosureBody: { padding: '0 2px 12px' },
+      emptyLine: { fontSize: '12px', color: C.sub, padding: '10px 2px', borderTop: `1px solid ${C.border}` },
       list: { border: `1px solid ${C.border}`, borderRadius: '10px', overflow: 'hidden', marginBottom: '10px', background: C.panel },
       listRow: { display: 'flex', flexDirection: 'column', gap: '4px', width: '100%', boxSizing: 'border-box', padding: '10px 12px', border: 0, background: 'transparent', color: C.text, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', fontSize: 'inherit', lineHeight: 'inherit' },
       bar: { display: 'flex', flexDirection: 'column', gap: '4px', padding: '4px 6px 2px' },
@@ -399,6 +422,25 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function Disclosure({ title, summary, defaultOpen, nested, dataDisclosure, anchor, children }) {
+      const [open, setOpen] = React.useState(!!defaultOpen);
+      const contentId = React.useId();
+      return h('section', {
+        'data-boost-teamwork': anchor || 'disclosure', 'data-disclosure': dataDisclosure, 'data-open': open ? 'true' : 'false', style: S.disclosure,
+      },
+        h('button', {
+          type: 'button', 'aria-expanded': open ? 'true' : 'false', 'aria-controls': contentId,
+          style: { ...S.disclosureButton, ...(nested ? { padding: '6px 2px', fontSize: '12px', fontWeight: 500 } : {}) },
+          onClick: () => setOpen((value) => !value),
+        },
+          h('span', { 'aria-hidden': 'true', style: S.chevron }, open ? '▾' : '▸'),
+          h('span', { style: S.disclosureTitle }, title),
+          summary ? h('span', { style: S.disclosureSummary, title: summary }, summary) : null,
+        ),
+        h('div', { id: contentId, role: 'region', 'aria-label': title, hidden: !open, style: S.disclosureBody }, children),
+      );
+    }
+
     function ActionButtons({ view, t, onAction, pending, style }) {
       const att = view.attention;
       if (!att || !Array.isArray(att.actions) || att.actions.length === 0) return null;
@@ -519,16 +561,101 @@ window.__ModuleLoader__.load({
     }
 
     function RunDetail({ v, t, onBack, onAction, pending }) {
-      const [draftOpen, setDraftOpen] = React.useState(false);
       const info = attentionInfo(t, v.attention);
       const b = v.boost || {};
       const tw = v.teamwork || {};
-      const metaRows = [
+      const boost = v.mode === 'boost';
+      const milestones = boost ? [] : (tw.milestones || []);
+      const approved = milestones.filter((m) => m.state === 'approved').length;
+      const attempts = boost ? (b.attempts || []) : [];
+      const verdicts = boost ? (b.verdicts || []) : [];
+      const draftApproval = v.attention?.reason === 'teamwork-draft-approval';
+      const summaryFacts = boost
+        ? [
+            t('panel.boost.route', { route: b.route || t('panel.none') }),
+            t('panel.boost.round', { round: b.round || 0, imps: b.improvements || 0, max: b.maxImprovements || 0 }),
+            t('panel.budget.activations', { used: b.activations || 0, total: b.maxActivations || 0 }),
+          ]
+        : [
+            t('panel.summary.milestones', { approved, total: milestones.length }),
+            t('panel.budget.activations', { used: tw.activations || 0, total: tw.maxActivations || 0 }),
+            t('panel.budget.repairs', { used: tw.repairRounds || 0, max: tw.maxRepairRounds || 0 }),
+            t('panel.summary.branch', { branch: tw.worktree?.branch || t('panel.none') }),
+            ...(tw.finalGatePassed ? [t('panel.summary.finalGatePass')] : []),
+          ];
+      const infoRows = [
         [t('panel.session'), v.sessionId],
         [t('panel.created'), fmtTime(v.createdAt)],
         [t('panel.updated'), fmtTime(v.updatedAt)],
-        [t('panel.worktree'), v.mode === 'teamwork' ? (tw.worktree ? `${tw.worktree.branch} @ ${tw.worktree.path}` : t('panel.none')) : t('panel.none')],
+        [t('panel.worktree'), boost ? t('panel.none') : (tw.worktree ? `${tw.worktree.branch} @ ${tw.worktree.path}` : t('panel.none'))],
       ];
+      const renderGate = (g, key) => {
+        const findings = Array.isArray(g.findings) ? g.findings : [];
+        const evidence = Array.isArray(g.evidence) ? g.evidence : [];
+        const hasDetails = findings.length > 0 || evidence.length > 0;
+        return h('div', { key, style: { marginTop: '3px' } },
+          h('div', { style: { fontSize: '12px', fontWeight: 600, color: g.verdict === 'pass' ? C.success : (g.verdict === 'revise' || g.verdict === 'reject') ? C.danger : C.text } }, `${g.role} · ${g.verdict}`),
+          hasDetails
+            ? h(Disclosure, {
+                nested: true, anchor: 'gate-evidence', dataDisclosure: 'gate-evidence', title: t('panel.gate.evidenceToggle'),
+                summary: t('panel.gate.evidenceCounts', { findings: findings.length, evidence: evidence.length }),
+              },
+                findings.length > 0 ? h('div', { style: S.meta }, t('panel.findings')) : null,
+                h(FindingsList, { t, findings }),
+                evidence.length > 0 ? h('div', { style: { ...S.meta, marginTop: findings.length > 0 ? '4px' : 0 } }, t('panel.evidence')) : null,
+                h(EvidenceList, { t, evidence }),
+              )
+            : h('div', { style: S.meta }, t('panel.gate.noEvidence')),
+        );
+      };
+      const milestoneNodes = milestones.length === 0
+        ? h('div', { style: S.meta }, t('panel.milestones.none'))
+        : milestones.map((m) => h('div', { key: m.id, style: { borderTop: `1px solid ${C.border}`, paddingTop: '8px', marginTop: '8px' } },
+            h('div', { style: S.row },
+              h('span', { style: S.mono }, m.id),
+              h('strong', { style: { fontSize: '12px' } }, m.title),
+              h('span', { style: { ...S.chip, color: m.state === 'approved' ? C.success : m.state === 'rejected' ? C.danger : C.sub } }, m.state),
+              h('span', { style: S.meta }, t('panel.milestone.attempts', { attempts: m.workerAttempts })),
+              h('span', { style: S.meta }, t('panel.milestone.gates', { rounds: m.gateRounds })),
+            ),
+            (m.dependsOn || []).length > 0 ? h('div', { style: S.meta }, t('panel.milestone.deps', { deps: m.dependsOn.join(', ') })) : null,
+            (m.ownedFiles || []).length > 0 ? h('div', { style: S.meta }, t('panel.milestone.files', { files: m.ownedFiles.join(', ') })) : null,
+            (m.gates || []).map((round) => h('div', { key: round.round, style: { marginTop: '6px', paddingLeft: '10px', borderLeft: `2px solid ${C.border}` } },
+              h('div', { style: { ...S.meta, fontWeight: 600 } }, t('panel.gate.round', { round: round.round })),
+              (round.items || []).map((g, gi) => renderGate(g, gi)),
+            )),
+          ));
+      const attemptNodes = [
+        h('div', { key: 'attempts-title', style: { ...S.meta, fontWeight: 600, marginBottom: '4px' } }, t('panel.boost.attempts')),
+        attempts.length === 0
+          ? h('div', { key: 'attempts-empty', style: S.meta }, t('panel.none'))
+          : attempts.map((a, i) => h('div', { key: `attempt-${i}`, style: { fontSize: '12px', marginBottom: '4px' } },
+              h('span', { style: S.mono }, `#${i + 1} ${a.role} · round ${a.round} · ${a.status}`),
+              a.summary ? h('div', { style: { color: C.sub, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, a.summary) : null,
+            )),
+        h('div', { key: 'verdicts-title', style: { ...S.meta, fontWeight: 600, marginTop: '10px', marginBottom: '4px' } }, t('panel.boost.verdicts')),
+        verdicts.length === 0
+          ? h('div', { key: 'verdicts-empty', style: S.meta }, t('panel.none'))
+          : verdicts.map((vd, i) => h('div', { key: `verdict-${i}`, style: { fontSize: '12px' } },
+              h('span', { style: S.mono }, `round ${vd.round} · ${vd.verdict}`), vd.summary ? h('span', { style: { color: C.sub } }, ` — ${vd.summary}`) : null)),
+      ];
+      const runInfoBody = [
+        h('div', { key: 'meta', style: { display: 'grid', gridTemplateColumns: '120px 1fr', gap: '4px 10px' } },
+          infoRows.map(([k, val]) => h(React.Fragment, { key: k },
+            h('div', { style: S.meta }, k),
+            h('div', { style: { fontSize: '12px', fontFamily: C.mono, wordBreak: 'break-all' } }, String(val ?? ''),
+              k === t('panel.session') && services.openSession && v.sessionId ? h('button', {
+                type: 'button', style: { ...S.btn, marginLeft: '8px', fontFamily: 'inherit' }, onClick: () => services.openSession(v.sessionId),
+              }, t('panel.openSession')) : null),
+          )),
+        ),
+        !boost ? h('div', { key: 'teamwork-env', style: { ...S.row, marginTop: '8px' } },
+          h('span', { style: S.chip }, t('panel.teamwork.mode', { mode: tw.integrityMode || '' })),
+          h('span', { style: S.chip }, t('panel.teamwork.path', { path: tw.executionPath || '' })),
+          h('span', { style: S.chip }, t('panel.teamwork.gen', { gen: tw.generation || 0 })),
+        ) : null,
+      ];
+      const timelineCount = Array.isArray(v.timeline) ? v.timeline.length : 0;
       return h('div', { 'data-boost-teamwork': 'run-detail', 'data-run-id': v.id },
         h('div', { style: { ...S.row, marginBottom: '8px' } },
           h('button', { type: 'button', style: S.btn, onClick: onBack }, `← ${t('panel.back')}`),
@@ -541,72 +668,31 @@ window.__ModuleLoader__.load({
           h('div', { style: { fontSize: '12px', color: C.sub, marginTop: '2px' } }, info.desc),
           h(ActionButtons, { view: v, t, pending: pending && pending.startsWith(v.id) ? pending.slice(v.id.length + 1) : null, onAction: (verb) => onAction(v.id, verb), style: { marginTop: '8px' } }),
         ) : null,
-        h('div', { style: { ...S.card, display: 'grid', gridTemplateColumns: '120px 1fr', gap: '4px 10px' } },
-          metaRows.map(([k, val]) => h(React.Fragment, { key: k },
-            h('div', { style: S.meta }, k),
-            h('div', { style: { fontSize: '12px', fontFamily: C.mono, wordBreak: 'break-all' } }, String(val ?? ''),
-              k === t('panel.session') && services.openSession && v.sessionId ? h('button', {
-                type: 'button', style: { ...S.btn, marginLeft: '8px', fontFamily: 'inherit' }, onClick: () => services.openSession(v.sessionId),
-              }, t('panel.openSession')) : null),
-          )),
+        h('div', { 'data-boost-teamwork': 'detail-summary', style: S.summary },
+          summaryFacts.map((fact, index) => h('div', { key: `${index}:${fact}`, style: S.fact }, fact)),
         ),
-        h('div', { style: S.section }, t('panel.timeline')),
-        h('div', { style: S.card }, h(Timeline, { t, timeline: v.timeline, limit: 20 })),
-        v.mode === 'boost' ? h('div', null,
-          h('div', { style: S.section }, t('panel.boost')),
-          h('div', { style: S.card },
-            h('div', { style: S.meta }, t('panel.boost.route', { route: b.route || '-' })),
-            h('div', { style: S.meta }, t('panel.boost.round', { round: b.round || 0, imps: b.improvements || 0, max: b.maxImprovements || 0 })),
-            h('div', { style: S.meta }, t('panel.budget.activations', { used: b.activations || 0, total: b.maxActivations || 0 })),
-            h('div', { style: { ...S.section, marginTop: '10px' } }, t('panel.boost.attempts')),
-            (b.attempts || []).length === 0 ? h('div', { style: S.meta }, t('panel.none')) : (b.attempts || []).map((a, i) => h('div', { key: i, style: { fontSize: '12px', marginBottom: '4px' } },
-              h('span', { style: S.mono }, `#${i + 1} ${a.role} · round ${a.round} · ${a.status}`),
-              a.summary ? h('div', { style: { color: C.sub, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, a.summary) : null,
-            )),
-            h('div', { style: { ...S.section, marginTop: '10px' } }, t('panel.boost.verdicts')),
-            (b.verdicts || []).length === 0 ? h('div', { style: S.meta }, t('panel.none')) : (b.verdicts || []).map((vd, i) => h('div', { key: i, style: { fontSize: '12px' } },
-              h('span', { style: S.mono }, `round ${vd.round} · ${vd.verdict}`), vd.summary ? h('span', { style: { color: C.sub } }, ` — ${vd.summary}`) : null)),
-          ),
-        ) : h('div', null,
-          h('div', { style: S.section }, t('panel.teamwork')),
-          h('div', { style: S.card },
-            h('div', { style: S.row },
-              h('span', { style: S.chip }, t('panel.teamwork.mode', { mode: tw.integrityMode || '' })),
-              h('span', { style: S.chip }, t('panel.teamwork.path', { path: tw.executionPath || '' })),
-              h('span', { style: S.chip }, t('panel.teamwork.gen', { gen: tw.generation || 0 })),
-            ),
-            h('div', { style: { ...S.meta, marginTop: '6px' } },
-              t('panel.budget.activations', { used: tw.activations || 0, total: tw.maxActivations || 0 }) + ' · ' +
-              t('panel.budget.repairs', { used: tw.repairRounds || 0, max: tw.maxRepairRounds || 0 }),
-            ),
-            h('div', { style: { ...S.section, marginTop: '10px' } }, t('panel.milestones')),
-            (tw.milestones || []).length === 0 ? h('div', { style: S.meta }, t('panel.milestones.none')) : (tw.milestones || []).map((m) => h('div', { key: m.id, style: { borderTop: `1px solid ${C.border}`, paddingTop: '8px', marginTop: '8px' } },
-              h('div', { style: S.row },
-                h('span', { style: S.mono }, m.id),
-                h('strong', { style: { fontSize: '12px' } }, m.title),
-                h('span', { style: { ...S.chip, color: m.state === 'approved' ? C.success : m.state === 'rejected' ? C.danger : C.sub } }, m.state),
-                h('span', { style: S.meta }, t('panel.milestone.attempts', { attempts: m.workerAttempts })),
-                h('span', { style: S.meta }, t('panel.milestone.gates', { rounds: m.gateRounds })),
-              ),
-              (m.dependsOn || []).length > 0 ? h('div', { style: S.meta }, t('panel.milestone.deps', { deps: m.dependsOn.join(', ') })) : null,
-              (m.ownedFiles || []).length > 0 ? h('div', { style: S.meta }, t('panel.milestone.files', { files: m.ownedFiles.join(', ') })) : null,
-              (m.gates || []).map((round) => h('div', { key: round.round, style: { marginTop: '6px', paddingLeft: '10px', borderLeft: `2px solid ${C.border}` } },
-                h('div', { style: { ...S.meta, fontWeight: 600 } }, t('panel.gate.round', { round: round.round })),
-                (round.items || []).map((g, gi) => h('div', { key: gi, style: { marginTop: '3px' } },
-                  h('span', { style: { fontSize: '12px', fontWeight: 600, color: g.verdict === 'pass' ? C.success : (g.verdict === 'revise' || g.verdict === 'reject') ? C.danger : C.text } }, `${g.role} · ${g.verdict}`),
-                  h('div', { style: S.meta }, t('panel.findings')),
-                  h(FindingsList, { t, findings: g.findings }),
-                  h('div', { style: S.meta }, t('panel.evidence')),
-                  h(EvidenceList, { t, evidence: g.evidence }),
-                )),
-              )),
-            )),
-            h('div', { style: { ...S.section, marginTop: '10px' } }, t('panel.prompt')),
-            tw.promptDraft ? (draftOpen
-              ? h('div', null, h('pre', { style: S.pre }, tw.promptDraft), h('button', { type: 'button', style: { ...S.btn, marginTop: '4px' }, onClick: () => setDraftOpen(false) }, t('panel.timeline.less')))
-              : h('button', { type: 'button', style: S.btn, onClick: () => setDraftOpen(true) }, `${t('panel.prompt')} · ${shortHash(tw.promptDraftHash)}`)) : h('div', { style: S.meta }, t('panel.prompt.empty')),
-          ),
-        ),
+        !boost ? (tw.promptDraft
+          ? h(Disclosure, {
+              key: `spec-draft:${v.attention?.reason || ''}`, dataDisclosure: 'spec-draft', title: t('panel.prompt'),
+              summary: tw.promptDraftHash ? shortHash(tw.promptDraftHash) : '', defaultOpen: draftApproval,
+            }, h('pre', { style: S.pre }, tw.promptDraft))
+          : h('div', { 'data-boost-teamwork': 'prompt-empty', style: S.emptyLine }, t('panel.prompt.none'))) : null,
+        h(Disclosure, {
+          key: 'timeline', dataDisclosure: 'timeline', title: t('panel.timeline'),
+          summary: t('panel.timeline.count', { count: timelineCount }),
+        }, h(Timeline, { t, timeline: v.timeline, limit: 20 })),
+        boost
+          ? h(Disclosure, {
+              key: 'attempts', dataDisclosure: 'attempts', title: t('panel.section.attemptsVerdicts'),
+              summary: t('panel.attempts.count', { attempts: attempts.length, verdicts: verdicts.length }),
+            }, h('div', null, attemptNodes))
+          : h(Disclosure, {
+              key: 'milestones', dataDisclosure: 'milestones', title: t('panel.section.milestonesGates'),
+              summary: t('panel.milestones.approved', { approved, total: milestones.length }),
+            }, h('div', null, milestoneNodes)),
+        h(Disclosure, {
+          key: 'run-info', dataDisclosure: 'run-info', title: t('panel.section.runInfo'),
+        }, h('div', null, runInfoBody)),
       );
     }
 
@@ -654,7 +740,7 @@ window.__ModuleLoader__.load({
         snap.connection === 'reconnecting' ? h('div', { style: { ...S.meta, marginBottom: '8px' } }, t('panel.retrying')) : null,
         snap.error ? h('div', { role: 'alert', style: S.err }, t('panel.error', { message: snap.error })) : null,
         err ? h('div', { role: 'alert', style: S.err }, err) : null,
-        selected ? h(RunDetail, { v: selected, t, onBack: () => setSelectedId(null), onAction: runAction, pending }) : (
+        selected ? h(RunDetail, { key: selected.id, v: selected, t, onBack: () => setSelectedId(null), onAction: runAction, pending }) : (
           runs.length === 0
             ? h('div', { style: { ...S.card, color: C.sub } }, t('panel.empty'))
             : h('div', null,

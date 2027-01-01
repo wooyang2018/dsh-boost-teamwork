@@ -51,7 +51,7 @@ dsh plugin --profile <profile> add "$env:USERPROFILE\.dsh\boost-teamwork-dist\ds
 
 - **运行指针**（输入框上方）：当前对话最多一行。有待你处理的事项时显示最新一项（包括已完成但等待合并/清理的运行）及其余待处理数量；否则最多显示一条运行中进度。只有「查看」入口，不提供决策按钮、时间线或展开控件。
 - **决策卡**（DSH 原生 Action Card）：Teamwork 草案批准、worker 失败重试、返工耗尽后的里程碑重试/终止，以及 Boost 人工门。卡片由 lead 的回答产生，按钮按 Host 当前运行状态渲染，**只有你在卡片或运行详情上点击才会生效**。
-- **运行工作台**（侧栏「Boost + Teamwork」）：单色双路汇合图标；严格互斥的「待我处理 / 进行中 / 已结束」分组。列表行是被动入口，详情包含动作、阶段时间线、里程碑、每轮门禁的角色/裁决/findings/evidence、预算、worktree 与规格草案，并可打开来源会话。
+- **运行工作台**（侧栏「Boost + Teamwork」）：单色双路汇合图标；严格互斥的「待我处理 / 进行中 / 已结束」分组。列表行是被动入口。详情先给 attention 与关键事实，再按需展开时间线、Boost 尝试/Lead 验证或 Teamwork 里程碑/门禁及其发现/证据、规格草案（待批准时默认展开）、运行/工作区信息与动作；可打开来源会话。
 - 状态通过认证的 `GET /api/boost-teamwork/state` 与 SSE `GET /api/boost-teamwork/events` 实时更新；运行详情与决策卡中的动作走 `POST /api/boost-teamwork/actions`，共用同一个 Host 用户动作方法。批准后 Host 的 AutoRunner 串行自动推进，lead 在关键节点（计划就绪、里程碑通过、进入返工、终审结束、人工门）给出一句简短说明，不做周期播报。
 - **完成后交付**（Teamwork）：run 达到 `completed` 后，运行详情/Action Card 提供 `mergeWorktree`（合并到创建时的基线分支）与 `cleanupWorktree`（合并后移除 worktree 并安全删除已合并分支）。两者都是显式用户动作；冲突自动中止、不残留半合并状态；插件从不 push；清理只用 `git branch -d`，未合并或脏工作树拒绝清理。
 
