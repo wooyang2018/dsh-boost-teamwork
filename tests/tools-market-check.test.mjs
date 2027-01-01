@@ -18,6 +18,7 @@ import {
   probeRaster,
 } from '../tools/release/market.mjs';
 import { main as marketMain } from '../tools/release/check-market.mjs';
+import { listenOnSafePort } from './helpers/loopback-server.mjs';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const MARKET_CLI = path.join(REPO_ROOT, 'tools', 'release', 'check-market.mjs');
@@ -1033,7 +1034,7 @@ test('boundedFetch enforces response size and timeout against a loopback server'
     response.writeHead(404);
     response.end('missing');
   });
-  await new Promise((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise));
+  await listenOnSafePort(server);
   t.after(() => new Promise((resolvePromise) => {
     server.closeAllConnections?.();
     server.close(() => resolvePromise());
@@ -1083,7 +1084,7 @@ test('checkMarket uses the bounded default fetch: oversize catalog and slow cata
     response.writeHead(404);
     response.end('missing');
   });
-  await new Promise((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise));
+  await listenOnSafePort(server);
   t.after(() => new Promise((resolvePromise) => {
     server.closeAllConnections?.();
     server.close(() => resolvePromise());

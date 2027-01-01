@@ -14,6 +14,7 @@ import {
   main as installMain,
   verifyRegistryInstall,
 } from '../tools/release/verify-registry-install.mjs';
+import { listenOnSafePort } from './helpers/loopback-server.mjs';
 
 function tempDir(t, prefix = 'bt-install-') {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -138,10 +139,7 @@ async function startAuthServer(t, options = {}) {
     response.writeHead(404);
     response.end();
   });
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
-  });
+  await listenOnSafePort(server);
   t.after(async () => {
     server.closeAllConnections?.();
     await new Promise((resolve) => server.close(() => resolve()));
@@ -806,6 +804,7 @@ function createFakeCli(baseDir, version) {
     "import fs from 'node:fs';",
     "import path from 'node:path';",
     "import http from 'node:http';",
+    "import { randomInt } from 'node:crypto';",
     '',
     'const argv = process.argv.slice(2);',
     `const STATE_VERSION = ${JSON.stringify(version)};`,
@@ -866,10 +865,25 @@ function createFakeCli(baseDir, version) {
     '  res.writeHead(404);',
     '  res.end();',
     '});',
-    "server.listen(0, '127.0.0.1', () => {",
-    '  const port = server.address().port;',
-    '  process.stdout.write(`dsh web: http://127.0.0.1:${port}/?token=FAKE_SANDBOX_TOKEN_${process.pid}\\n`);',
-    '});',
+    'const listen = (attempt) => {',
+    "  const port = 30000 + randomInt(0, 15000);",
+    '  const onError = (error) => {',
+    "    if (error?.code === 'EADDRINUSE' && attempt < 20) {",
+    "      server.off('listening', onListening);",
+    '      listen(attempt + 1);',
+    '      return;',
+    '    }',
+    '    throw error;',
+    '  };',
+    '  const onListening = () => {',
+    "    server.off('error', onError);",
+    '    process.stdout.write(`dsh web: http://127.0.0.1:${port}/?token=FAKE_SANDBOX_TOKEN_${process.pid}\\n`);',
+    '  };',
+    "  server.once('error', onError);",
+    "  server.once('listening', onListening);",
+    "  server.listen(port, '127.0.0.1');",
+    '};',
+    'listen(0);',
     '',
   ].join('\n');
   fs.writeFileSync(js, source, 'utf8');

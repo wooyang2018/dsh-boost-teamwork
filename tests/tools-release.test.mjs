@@ -32,6 +32,7 @@ import { main as tarballMain } from '../tools/release/check-tarball.mjs';
 import { redactSecrets } from '../tools/release/diagnostics.mjs';
 import { compareSemver, isValidDistTag, parseReleaseTag, parseSemver, resolveDistTag } from '../tools/release/semver.mjs';
 import { checkVersionIdentity, checkVersionReferences, extractHostVersions, extractVersionReferences } from '../tools/release/version.mjs';
+import { listenOnSafePort } from './helpers/loopback-server.mjs';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const PREFLIGHT_CLI = path.join(REPO_ROOT, 'tools', 'release', 'preflight.mjs');
@@ -149,10 +150,7 @@ function packageEntries(root, { hello, extra = [] } = {}) {
 
 async function startServer(t, handler) {
   const server = http.createServer(handler);
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
-  });
+  await listenOnSafePort(server);
   t.after(async () => {
     server.closeAllConnections?.();
     await new Promise((resolve) => server.close(() => resolve()));
