@@ -432,7 +432,7 @@ test('diagnostics expose only safe aggregate counts', async (t) => {
   const pageErrorSecret = 'PAGEERROR_SECRET_GAMMA';
   const opened = await openBrowserPage({
     url: `${fixtureOrigin}/?token=${secretToken}`,
-    timeoutMs: 15000,
+    timeoutMs: 60_000,
   });
   try {
     const page = opened.page;
@@ -598,7 +598,7 @@ test('each launch gets a fresh ephemeral context', async (t) => {
     t.skip(NO_BROWSER_SKIP);
     return;
   }
-  const first = await openBrowserPage({ url: `${fixtureOrigin}/`, timeoutMs: 15000 });
+  const first = await openBrowserPage({ url: `${fixtureOrigin}/`, timeoutMs: 60_000 });
   try {
     await first.page.evaluate(() => localStorage.setItem('boost-browser-test-key', 'persisted'));
     assert.equal(
@@ -609,7 +609,7 @@ test('each launch gets a fresh ephemeral context', async (t) => {
     await first.close();
   }
 
-  const second = await openBrowserPage({ url: `${fixtureOrigin}/`, timeoutMs: 15000 });
+  const second = await openBrowserPage({ url: `${fixtureOrigin}/`, timeoutMs: 60_000 });
   try {
     assert.equal(
       await second.page.evaluate(() => localStorage.getItem('boost-browser-test-key')),

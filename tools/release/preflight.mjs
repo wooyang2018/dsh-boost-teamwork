@@ -161,7 +161,10 @@ async function defaultRunTests(root) {
   if (files.length === 0) {
     return { ok: false, status: 'error', message: 'no tests/*.test.mjs files found; cannot verify the test suite' };
   }
-  const run = spawnSync(process.execPath, ['--test', ...files], {
+  // Keep release verification bounded under load: the browser fixtures and
+  // real-DSH integration share a machine, and timeouts here are not product
+  // assertions. Every test file still runs; only cross-file concurrency is capped.
+  const run = spawnSync(process.execPath, ['--test', '--test-concurrency=2', ...files], {
     cwd: root,
     // Inherit CI as provided by the caller; do not force CI=true locally,
     // which changes behavior for timing-sensitive tests.
