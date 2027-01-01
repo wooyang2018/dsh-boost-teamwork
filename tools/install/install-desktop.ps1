@@ -31,6 +31,12 @@ if (-not (Test-Path -LiteralPath $DshCli)) { throw "DSH CLI not found: $DshCli" 
 $profileDir = Join-Path $DshHome "profiles\$Profile"
 $manifestPath = Join-Path $profileDir 'package.json'
 if (-not (Test-Path -LiteralPath $manifestPath)) { throw "profile not found: $profileDir" }
+$manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+$existingSpec = $null
+if ($manifest.PSObject.Properties['dependencies'] -and $manifest.dependencies) {
+  $existingSpec = $manifest.dependencies.$pkg
+}
+$hasExisting = -not [string]::IsNullOrWhiteSpace([string]$existingSpec)
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $backupDir = Join-Path $profileDir ".plugin-manager\boost-teamwork-install-backup-$stamp"
@@ -42,8 +48,12 @@ Write-Host "backup: $backupDir"
 
 $env:DSH_HOME = $DshHome
 Write-Host '1/4 removing the existing plugin record (dsh plugin remove)...'
-& $DshCli plugin --profile $Profile remove $pkg
-if ($LASTEXITCODE -ne 0) { throw "dsh plugin remove failed (exit $LASTEXITCODE). Backup: $backupDir" }
+if ($hasExisting) {
+  & $DshCli plugin --profile $Profile remove $pkg
+  if ($LASTEXITCODE -ne 0) { throw "dsh plugin remove failed (exit $LASTEXITCODE). Backup: $backupDir" }
+} else {
+  Write-Host '1/4 no existing plugin record; skipping remove'
+}
 
 Write-Host '2/4 cleaning stale node_modules entry left by the link dependency...'
 $entry = Join-Path $profileDir "node_modules\$pkg"
