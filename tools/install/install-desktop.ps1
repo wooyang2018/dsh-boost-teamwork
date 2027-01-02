@@ -1,89 +1,50 @@
+# Compatibility wrapper for the former quit-first Desktop installer.
+#
+# All work now happens in tools/install/install-local.mjs: it packs/verifies and
+# stages the tarball, lets DSH's native plugin manager add the plugin (even while
+# DSH Desktop is running), and verifies the profile from disk. This file only
+# forwards parameters; it never checks for running processes, removes the plugin
+# record, deletes node_modules entries, or keeps backup/runtime state.
 param(
   [string]$Profile = 'desktop',
-  [string]$Tarball = (Join-Path $env:USERPROFILE '.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.1.tgz'),
-  [string]$DshCli = $env:DSH_CLI,
-  [string]$DshHome = (Join-Path $env:USERPROFILE '.dsh')
+  [string]$Tarball = '',
+  [string]$DshCli = '',
+  [string]$DshHome = '',
+  [string]$App = '',
+  [string]$CliEntry = '',
+  [switch]$Repair,
+  [switch]$Json,
+  [switch]$Help
 )
 
-# Install the packed dsh-boost-teamwork tarball into a DSH profile using DSH's own
-# `dsh plugin` commands. Run this only AFTER DSH Desktop has fully exited:
-# Windows pnpm cannot replace package directories that a running DSH holds open
-# (skill-filesystem watchers), and pnpm may leave a stale link junction behind
-# when switching a plugin from link: to a tarball.
-
 $ErrorActionPreference = 'Stop'
-$pkg = 'dsh-boost-teamwork'
 
-$running = Get-CimInstance Win32_Process -Filter "Name='DeepSeek Harness.exe'" -ErrorAction SilentlyContinue
-if ($running) {
-  Write-Host 'DSH Desktop is still running (DeepSeek Harness.exe). Quit DSH completely, then run this script again.' -ForegroundColor Yellow
+$nodeCommand = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($null -eq $nodeCommand -or [string]::IsNullOrWhiteSpace($nodeCommand.Source)) {
+  [Console]::Error.WriteLine('install-desktop: node was not found on PATH. Install Node.js and run tools/install/install-local.mjs directly.')
   exit 2
 }
-if ([string]::IsNullOrWhiteSpace($DshCli)) {
-  $onPath = Get-Command dsh -ErrorAction SilentlyContinue
-  if ($onPath) { $DshCli = $onPath.Source }
-}
-if ([string]::IsNullOrWhiteSpace($DshCli)) {
-  throw "DSH CLI not found. Pass -DshCli '<DSH install>\resources\runtime\cli\bin\dsh.cmd' or set DSH_CLI."
-}
-if (-not (Test-Path -LiteralPath $Tarball)) { throw "tarball not found: $Tarball" }
-if (-not (Test-Path -LiteralPath $DshCli)) { throw "DSH CLI not found: $DshCli" }
-$profileDir = Join-Path $DshHome "profiles\$Profile"
-$manifestPath = Join-Path $profileDir 'package.json'
-if (-not (Test-Path -LiteralPath $manifestPath)) { throw "profile not found: $profileDir" }
-$manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-$existingSpec = $null
-if ($manifest.PSObject.Properties['dependencies'] -and $manifest.dependencies) {
-  $existingSpec = $manifest.dependencies.$pkg
-}
-$hasExisting = -not [string]::IsNullOrWhiteSpace([string]$existingSpec)
 
-$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$backupDir = Join-Path $profileDir ".plugin-manager\boost-teamwork-install-backup-$stamp"
-New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
-Copy-Item -LiteralPath $manifestPath (Join-Path $backupDir 'package.json')
-$lockPath = Join-Path $profileDir 'pnpm-lock.yaml'
-if (Test-Path -LiteralPath $lockPath) { Copy-Item -LiteralPath $lockPath (Join-Path $backupDir 'pnpm-lock.yaml') }
-Write-Host "backup: $backupDir"
+$installer = Join-Path $PSScriptRoot 'install-local.mjs'
+$forward = @($installer)
 
-$env:DSH_HOME = $DshHome
-Write-Host '1/4 removing the existing plugin record (dsh plugin remove)...'
-if ($hasExisting) {
-  & $DshCli plugin --profile $Profile remove $pkg
-  if ($LASTEXITCODE -ne 0) { throw "dsh plugin remove failed (exit $LASTEXITCODE). Backup: $backupDir" }
+if ($Help) {
+  $forward += '--help'
 } else {
-  Write-Host '1/4 no existing plugin record; skipping remove'
+  if (-not [string]::IsNullOrWhiteSpace($Profile)) { $forward += @('--profile', $Profile) }
+  if (-not [string]::IsNullOrWhiteSpace($Tarball)) { $forward += @('--tarball', $Tarball) }
+  if (-not [string]::IsNullOrWhiteSpace($DshHome)) { $forward += @('--dsh-home', $DshHome) }
+  if (-not [string]::IsNullOrWhiteSpace($App)) { $forward += @('--app', $App) }
+  if (-not [string]::IsNullOrWhiteSpace($CliEntry)) { $forward += @('--cli-entry', $CliEntry) }
+  if ($Repair) { $forward += '--repair' }
+  if ($Json) { $forward += '--json' }
 }
 
-Write-Host '2/4 cleaning stale node_modules entry left by the link dependency...'
-$entry = Join-Path $profileDir "node_modules\$pkg"
-if (Test-Path -LiteralPath $entry) {
-  $item = Get-Item -LiteralPath $entry -Force
-  if ($item.LinkType -eq 'Junction' -or $item.LinkType -eq 'SymbolicLink') {
-    cmd /c rmdir "$entry" | Out-Null
-  } else {
-    Remove-Item -LiteralPath $entry -Recurse -Force
-  }
+# The old -DshCli parameter named a launcher; the Node entry uses DSH_CLI for
+# layout discovery. Do not invoke it here.
+if (-not [string]::IsNullOrWhiteSpace($DshCli)) {
+  $env:DSH_CLI = $DshCli
 }
-if (Test-Path -LiteralPath $entry) { throw "could not clear $entry. Close every DSH process and retry. Backup: $backupDir" }
 
-Write-Host '3/4 installing the tarball (dsh plugin add)...'
-& $DshCli plugin --profile $Profile add $Tarball
-if ($LASTEXITCODE -ne 0) { throw "dsh plugin add failed (exit $LASTEXITCODE). Backup: $backupDir" }
-
-Write-Host '4/4 verifying the profile record...'
-$manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-$spec = $manifest.dependencies.$pkg
-$bundles = @($manifest.dsh.profile.bundles)
-if ([string]::IsNullOrWhiteSpace($spec) -or -not $spec.StartsWith('file:')) { throw "dependency is not a file: tarball spec: $spec" }
-if ($bundles -notcontains $pkg) { throw "bundle list does not contain $pkg; backup: $backupDir" }
-$installed = Join-Path $entry 'package.json'
-if (-not (Test-Path -LiteralPath $installed)) { throw "installed package missing: $installed" }
-$installedItem = Get-Item -LiteralPath $entry -Force
-if ($installedItem.LinkType -eq 'Junction' -or $installedItem.LinkType -eq 'SymbolicLink') { throw "installed entry is still a link: $entry" }
-$installedManifest = Get-Content -LiteralPath $installed -Raw | ConvertFrom-Json
-
-Write-Host "OK: $pkg $($installedManifest.version) installed in profile '$Profile'"
-Write-Host "dependency: $spec"
-Write-Host "entry: $entry (regular directory)"
-Write-Host 'You can now start DSH Desktop again.'
+& $nodeCommand.Source @forward
+exit $LASTEXITCODE

@@ -117,6 +117,27 @@ export function canonicalPackageJsonFromTarball(buffer, options = {}) {
 }
 
 /**
+ * Parse the package.json stored inside a gzipped tarball buffer, or null when
+ * the archive cannot be read or does not carry a JSON object manifest.
+ * Callers must still run verifyTarball() first: this focused lookup does not
+ * validate archive safety or the file whitelist.
+ */
+export function readPackageJsonFromTarball(buffer, options = {}) {
+  const raw = extractTarFileFromGzip(buffer, 'package.json', {
+    maxUncompressedBytes: options.maxUncompressedBytes,
+  });
+  if (raw === null) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(raw.toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  return parsed;
+}
+
+/**
  * Inspect a gzipped tarball buffer in memory and verify its entries against the
  * package.json files whitelist. Mirrors verifyTarball() without writing the
  * downloaded archive to disk. Archive defects and whitelist failures are

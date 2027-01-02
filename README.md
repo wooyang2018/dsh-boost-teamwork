@@ -26,15 +26,15 @@ Requires DeepSeek Harness with `engines.dsh` compatibility `>=0.4.0-rc.1 <0.4.1`
 
 - In DSH Desktop, open **Plugins → Add plugin** and enter `dsh-boost-teamwork` (or the exact `dsh-boost-teamwork@0.1.1` right after a release).
 - With the DSH CLI: `dsh plugin --profile web add dsh-boost-teamwork@0.1.1`. Replace `web` with your profile name. An explicit version avoids pnpm's minimum-release-age delay for an npm version published within the last 24 hours.
-- From the GitHub Release tarball: add `https://github.com/wooyang2018/dsh-boost-teamwork/releases/latest/download/dsh-boost-teamwork.tgz` with `dsh plugin --profile <profile> add <tarball>` after quitting DSH Desktop. See [installation.md](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/docs/installation.md) for the Windows tarball helper and EPERM notes.
+- From the GitHub Release tarball: add `https://github.com/wooyang2018/dsh-boost-teamwork/releases/latest/download/dsh-boost-teamwork.tgz` through the DSH plugin UI, or with `dsh plugin --profile <profile> add <tarball>` for a non-Desktop profile. See [installation.md](https://github.com/wooyang2018/dsh-boost-teamwork/blob/main/docs/installation.md) for local installation while DSH is running.
 
 ### Local build from source
 
 ```powershell
-pnpm pack --pack-destination "$env:USERPROFILE\.dsh\boost-teamwork-dist"
-# quit DSH Desktop first on Windows
-dsh plugin --profile <profile> add "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.1.tgz"
+pnpm desktop:install
 ```
+
+This packs and verifies the current checkout, stages the tarball under the DSH home, and lets DSH's native plugin manager install it while Desktop is running. DSH controls whether the new code loads immediately or asks for a restart.
 
 ## Features
 

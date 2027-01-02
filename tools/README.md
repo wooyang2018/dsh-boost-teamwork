@@ -8,7 +8,7 @@
 | `dsh/probe/ls.cjs` | 列出 `app.asar` 内某目录条目（最多 200 条） | 通过 `asar-node.ps1` 调用 |
 | `dsh/probe/grep.cjs` | 在 `app.asar` 内某个文件中按正则检索，可带上下文行数与最大匹配数 | 通过 `asar-node.ps1` 调用 |
 | `antigravity/extract-antigravity.mjs` | 只读提取本机 Antigravity language server 的角色/标记信息，默认写入 `.tmp/antigravity-extract.json` | 本机安装 Antigravity（可用 `ANTIGRAVITY_LS` 指定路径） |
-| `install/install-desktop.ps1` | 把打包好的 tarball 安装到 DSH profile（先完全退出 DSH Desktop） | `pnpm pack` 产物、DSH CLI、见 [docs/installation.md](../docs/installation.md) |
+| `install/install-local.mjs` | 打包/校验并暂存 tarball，通过 DSH 原生插件管理器安装到 profile；`desktop` 可在运行中使用，不先卸载或手删目录。`install-desktop.ps1` 仅作兼容转调 | Node、DSH 安装；见 [docs/installation.md](../docs/installation.md) |
 | `verify/` | 隔离与故障辅助：`sandbox.mjs` 创建独立 home/profile 并启动真实 DSH Web，`seed-run.mjs` 造人工门状态，`fault-proxy.mjs` 注入 SSE/接口故障 | DSH CLI、打包后的插件、隔离环境，详见 `verify/README.md` |
 | `checks/check-dsh-compat.mjs` | 按站点表只读核对已安装 DSH 的清单、宿主与客户端契约 | 可读取的 DSH 安装；只证明当前版本 |
 | `pack/verify-pack.mjs` | 独立读取 tarball，检查路径/链接安全、`files` 白名单并输出逐文件 SHA-256 | `pnpm`（检查 tarball 本身时需要）；不需要网络 |

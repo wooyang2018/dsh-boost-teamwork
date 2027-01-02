@@ -1,89 +1,54 @@
-# 安装到 DSH Desktop
+# 安装到 DSH profile
 
-本页说明如何把插件安装到 DSH profile：从 npm 插件界面、CLI 或 GitHub Release tarball 安装；也说明如何把当前仓库打包成不可变 tarball，再用 DSH 自带 CLI 安装。背景和 Windows EPERM 原因见 [installation-notes.md](installation-notes.md)。
+本页说明怎样从 npm、GitHub Release 或当前源码把插件安装到 DSH profile，以及安装后怎样判断它是否需要加载。这里不再要求先退出 DSH Desktop：本地安装调用 DSH 自己的插件管理路径，应用可以保持运行；安装与激活分开，DSH 决定立即热加载还是提示重启。安装失败后的文件占用原因见 [installation-notes.md](installation-notes.md)。
 
-## 从 npm 或 GitHub Release 安装（推荐）
+## 从 npm 或 GitHub Release 安装
 
-- **DSH Desktop 插件界面**：打开 **Plugins → Add plugin**，输入 `dsh-boost-teamwork`；刚发布时可输入精确版本 `dsh-boost-teamwork@0.1.1`。
-- **DSH CLI（npm）**：先完全退出 DSH Desktop，再执行：
+- **DSH Desktop 插件界面**：打开 **Plugins → Add plugin**，输入 `dsh-boost-teamwork`；刚发布时可输入精确版本 `dsh-boost-teamwork@0.1.1`。也可以使用 `https://github.com/wooyang2018/dsh-boost-teamwork/releases/latest/download/dsh-boost-teamwork.tgz`。
+- **普通 profile 的 DSH CLI**：例如 `web`：
 
   ```powershell
   dsh plugin --profile web add dsh-boost-teamwork@0.1.1
   ```
 
-  把 `web` 换成目标 profile 名。显式写版本可避开 pnpm 对 24 小时内新发布版本的延迟选择。
-- **GitHub Release tarball**：先完全退出 DSH Desktop，再执行：
+  显式写版本可避开 pnpm 对 24 小时内新发布版本的延迟选择。`desktop` 是 DSH 保留的 profile，外部 CLI 不直接管理它；桌面请使用插件界面或下面的本地安装器。
 
-  ```powershell
-  dsh plugin --profile web add https://github.com/wooyang2018/dsh-boost-teamwork/releases/latest/download/dsh-boost-teamwork.tgz
-  ```
+DSH 的文件锁负责串行化 profile 写入。应用在运行时通常可以完成安装，但正在运行的 Host 是否已经加载新模块取决于 DSH 自己的热加载或重启提示；安装成功不等于旧进度页面已经切换成新代码。
 
-以下各节说明如何从当前仓库打包，以及 Windows 上需要手动清理旧 `link:` 连接时使用的脚本。
+## 从当前源码安装
 
-## 前置条件
-
-- 在仓库根目录执行命令，`pnpm` 可用。
-- 目标 profile 已存在，默认脚本操作 `desktop` profile。
-- 安装前完全退出 DSH Desktop。安装脚本会检查 `DeepSeek Harness.exe`，如果它仍在运行，脚本以状态码 2 退出。
-- 脚本参数如下，路径按本机安装调整：
-
-| 参数 | 默认值 |
-|---|---|
-| `Profile` | `desktop` |
-| `Tarball` | `%USERPROFILE%\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.1.tgz` |
-| `DshCli` | `$env:DSH_CLI`；未设置时取 `PATH` 上的 `dsh` |
-| `DshHome` | `%USERPROFILE%\.dsh` |
-
-## 步骤
-
-1. 在仓库根目录打包，产物放在 profile 之外：
-
-   ```powershell
-   pnpm pack --pack-destination "$env:USERPROFILE\.dsh\boost-teamwork-dist"
-   ```
-
-2. 完全退出 DSH Desktop。
-
-3. 运行安装脚本。脚本会备份 profile 的 `package.json` 与 `pnpm-lock.yaml`，移除旧插件记录，清理从 `link:` 迁移留下的 Junction，再安装 tarball：
-
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\install\install-desktop.ps1
-   ```
-
-   如果 tarball 或 CLI 不在默认位置，显式传入参数：
-
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\install\install-desktop.ps1 `
-     -Tarball "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.1.tgz" `
-     -DshCli "<DSH 安装目录>\resources\runtime\cli\bin\dsh.cmd"
-   ```
-
-4. 脚本最后会核对 profile 的 `package.json`：依赖应以 `file:` 指向 tarball，bundle 列表应包含 `dsh-boost-teamwork`，`node_modules/dsh-boost-teamwork` 应是普通目录，不是 Junction 或符号链接。
-
-5. 启动 DSH Desktop，确认侧栏出现 **Boost + Teamwork**，并检查模型工具列表包含 `bt_status`、`bt_boost_triage`、`bt_boost_verify`、`bt_teamwork_draft`、`bt_submit_report`、`bt_run_command`。
-
-## 手动等价步骤
-
-需要手工排查时，可以按脚本执行的动作逐步运行。`$cli` 指向本机 DSH CLI，`$tgz` 指向打包产物：
+在仓库根目录运行：
 
 ```powershell
-$cli = "$env:DSH_CLI"   # 或指向 <DSH 安装目录>\resources\runtime\cli\bin\dsh.cmd
-& $cli plugin --profile desktop remove dsh-boost-teamwork
-
-# 仅当 node_modules\dsh-boost-teamwork 仍是旧 link 连接时执行。
-cmd /c rmdir "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\dsh-boost-teamwork"
-
-& $cli plugin --profile desktop add "$env:USERPROFILE\.dsh\boost-teamwork-dist\dsh-boost-teamwork-0.1.1.tgz"
+pnpm desktop:install
 ```
 
-从 `link:` 迁移时，`pnpm remove` 可能不删除旧 Junction，`add` 会因 rename 失败而报 EPERM。只删除确认是 Junction 或符号链接的 `node_modules\dsh-boost-teamwork`，不要删除指向的仓库目录。
+这个命令会从当前检出（包括未提交改动）打包并检查 tarball，把已校验字节复制到 DSH home 下的本机发行目录，再通过 DSH 原生插件管理器安装或更新 `desktop` profile。DSH Desktop 可以保持运行；命令不会先卸载旧版、删除 `node_modules`、强杀进程或自动重启应用。
 
-## 回滚
+其他 profile 使用同一个安装器：
 
-安装脚本在改动前把 `package.json` 与 `pnpm-lock.yaml` 备份到：
-
-```text
-%USERPROFILE%\.dsh\profiles\<profile>\.plugin-manager\boost-teamwork-install-backup-<时间戳>\
+```powershell
+node tools\install\install-local.mjs --profile web
 ```
 
-需要回滚时，先退出 DSH，恢复这两个文件，再重新安装对应版本的 tarball。不要恢复为开发仓库的 `link:` 依赖，除非正在调试未打包的工作树。
+可选参数：
+
+- `--tarball <path>`：使用已打出的 tarball，不重新打包；包名和版本必须与当前检出一致。
+- `--repair`：仅当 profile 记录的本地 tarball 已经消失时，让 DSH 原生插件管理器移除损坏记录后再安装。正常的升级不需要先移除。
+- `--dsh-home <dir>`、`--app <exe>`、`--cli-entry <path>`：非默认 home、桌面可执行文件或 asar 内 CLI 入口。也会读取 `DSH_HOME`、`DSH_APP_EXECUTABLE`、`DSH_NODE_EXECUTABLE`、`DSH_APP_ROOT`、`DSH_CLI` 和 `DSH_CLI_ENTRY`。
+- `--json`：输出结构化结果；`--help` 列出全部用法。
+
+安装器从不把 profile 指向检出或 `.tmp`。tarball 暂存在 `DSH_HOME\boost-teamwork-install\<profile>\dsh-boost-teamwork-<version>-<内容哈希>.tgz`，即使检出被删除或切换，profile 仍能重新取到同一份字节。普通 profile 调用 DSH 官方 CLI 入口；保留的 `desktop` profile 由应用自己的 Node 运行时导入 DSH 导出的 `runCli` 并传入 `manageDesktopProfile`，和桌面 Host 使用同一套文件锁、兼容检查、安装与 bundle 注册逻辑。
+
+`tools/install/install-desktop.ps1` 仅作为旧命令的兼容封装，转调到同一个 Node 安装器；它不再包含独立的退出检查或手工清理流程。
+
+## 安装后会看到什么
+
+- 安装器成功后核对 profile 的 `file:` 依赖、bundle 列表、安装版本和普通目录形态，并报告“已安装”。它不会声称运行中的 Host 已经加载新代码。
+- DSH 若提示插件更新需要重启，按 DSH 的提示处理；若热加载已经生效，页面会直接使用新版本。安装器不会代替 DSH 决定或自动重启。
+- 如果 Windows 上 pnpm 因运行中的 Host 持有旧文件而报 `EPERM`/`EBUSY`，原先安装没有被预先移除。确认原因后重试；如果文件锁一直不释放，再由用户按 DSH 提示重新加载或关闭应用，脚本不会自行杀进程。
+- 没有备份目录或自动回滚。要回到已提交版本，检出该版本并再次运行安装器，或使用 DSH 的插件管理界面。
+
+## 从 link 开发迁移
+
+目录安装会写入 `link:` 依赖，适合调试工作树；要测试可复现的本机快照，使用上面的 tarball 安装器。旧 `link:` 记录若确实损坏，先用 `--repair` 或 DSH 插件管理界面处理，不要手工删除 `node_modules` 或编辑 profile 清单。背景见 [installation-notes.md](installation-notes.md)。
